@@ -3,6 +3,8 @@
 # Copy this file to private/settings.toml and edit that copy.
 # The tool reads private/settings.toml; this file is only a template.
 
+# ---------------------------------------------------------------- Location
+
 # Where commute times are measured from.
 home = "Blue Ridge, GA"
 
@@ -12,7 +14,8 @@ max_drive_minutes = 55
 # Keep remote jobs regardless of distance.
 include_remote = true
 
-# What to search for on each job board.
+# ---------------------------------------------------------------- Searching
+
 search_terms = [
     "retail associate",
     "retail supervisor",
@@ -29,10 +32,95 @@ search_terms = [
     "order fulfillment",
 ]
 
+# Job boards to search. Glassdoor and ZipRecruiter are left out on purpose:
+# JobSpy fakes a browser's network fingerprint to reach them, which is an
+# anti-bot workaround (see CLAUDE.md). fetch refuses them.
+sites = [
+    "indeed",
+    "linkedin",
+    "google",
+    # "glassdoor",
+    # "zip_recruiter",
+]
+
+# Search radius around home, in miles. Wide on purpose: drive time is the real filter.
+search_radius_miles = 60
+
+# Only listings posted in the last this-many hours (72 = 3 days).
+hours_old = 72
+
+# Results to ask each site for, per search term. Keep it small.
+results_per_site = 25
+
+# Seconds to wait between searches.
+pause_seconds = 5
+
+# Refuse to fetch more than this many times per calendar day.
+max_runs_per_day = 2
+
+# A URL identifying you, sent in the User-Agent to OpenStreetMap's Nominatim and
+# the public OSRM server (their usage policies require one). Required for the
+# commute check, e.g. "https://github.com/your-name".
+contact_url = ""
+
+# ---------------------------------------------------------------- Degree rule
+
 # Drop jobs that REQUIRE an associate's degree or higher, or require being
 # currently enrolled in a degree program. "Degree preferred" is NOT dropped.
+# (Not implemented yet.)
 hard_drop_degree = true
 
-# Job categories to filter out. See CLAUDE.md for the exact sales/insurance rule
-# (retail store jobs are kept even when they mention sales goals).
+# ---------------------------------------------------------------- Pay rules
+
+# Any of these in the title or description drops the job: "commission language".
+# Matching ignores case, and plurals like "commissions" / "commissioned" count.
+commission_keywords = [
+    "commission",
+    "commission-only",
+    "OTE",
+    "on-target earnings",
+    "uncapped",
+    "unlimited earning potential",
+    "earn up to",
+    "1099",
+    "base plus commission",
+]
+
+# Phrases that contain a keyword above but aren't about pay. A keyword that is
+# part of one of these doesn't count. "no commission" / "non-commissioned"
+# style negations are also ignored automatically.
+commission_ignore_phrases = [
+    "joint commission",
+    "federal trade commission",
+    "public service commission",
+    "commission on accreditation",
+]
+
+# An hourly range passes only if the max is at most this percent above the min.
+# 30 means "$16 - $18/hr" passes (12.5%) and "$18 - $40/hr" doesn't (122%).
+max_hourly_range_percent = 30
+
+# ---------------------------------------------------------------- Sales rule
+
+# Pay structure is the main gate for sales-type jobs. These are always dropped
+# no matter the pay when they appear in the job TITLE.
+always_drop_title_keywords = [
+    "door-to-door",
+    "door to door",
+    "outside sales",
+    "b2b sales",
+    "field sales",
+    "insurance",
+]
+
+# The same kinds of job, mentioned only in the DESCRIPTION, go to borderline.
+# ("insurance" isn't here: almost every description mentions health insurance.)
+borderline_description_keywords = [
+    "door-to-door",
+    "door to door",
+    "outside sales",
+    "b2b sales",
+]
+
+# Excluded job categories, for reference. The rules above implement them.
 excluded_categories = ["sales", "insurance"]

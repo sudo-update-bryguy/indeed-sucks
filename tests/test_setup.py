@@ -6,9 +6,10 @@ from indeed_sucks.cli import main
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_cli_runs(capsys):
+def test_cli_shows_help(capsys):
     assert main([]) == 0
-    assert "set up" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "fetch" in out and "list" in out
 
 
 def test_settings_example_parses():

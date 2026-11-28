@@ -323,6 +323,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "python-jobspy" },
+    { name = "requests" },
 ]
 
 [package.dev-dependencies]
@@ -331,7 +332,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "python-jobspy", specifier = ">=1.5.0" }]
+requires-dist = [
+    { name = "python-jobspy", specifier = ">=1.5.0,<1.6" },
+    { name = "requests", specifier = ">=2.31" },
+]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

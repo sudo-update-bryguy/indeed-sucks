@@ -29,17 +29,26 @@ resume → draft answers from facts file → Bryan reviews and submits → track
    `hooks/pre-commit` blocks it. Never use `git add -f` on anything in `private/`, never
    copy its contents into committed files, tests, fixtures, or examples, and never
    bypass the hook with `--no-verify`. Test fixtures use made-up data.
-5. **Keep fetching gentle.** Small batches, at most a couple of runs per day, polite
-   delays between requests. No proxies, rotating user agents, CAPTCHA solving, or any
-   other anti-bot workaround. If a board blocks us, we stop using it.
+5. **Keep fetching gentle.** Small batches, at most a couple of runs per day
+   (`max_runs_per_day` is enforced), polite delays between requests. No proxies,
+   rotating user agents, CAPTCHA solving, or any other anti-bot workaround. If a board
+   blocks us (403/429), skip it for the rest of the run; never retry around it.
+   - **Sites:** Indeed, LinkedIn and Google only. Glassdoor and ZipRecruiter are
+     refused in `fetch.py` because JobSpy fakes a browser TLS fingerprint
+     (curl_cffi impersonation) to reach them. Don't re-enable them, and don't add
+     other sites or libraries that rely on fingerprint faking.
+   - JobSpy's fixed, browser-style User-Agents are left as shipped (Bryan's decision,
+     2026-11-28). That's not license to add rotation or spoofing.
+   - Map lookups (Nominatim, OSRM) send an honest `indeed-sucks/<version>` User-Agent
+     with `contact_url`, at most 1 request/second, and every result is cached.
 
 ## Filtering rules
 
 Every filtered job gets a **status** (`keep`, `borderline`, or `dropped`) and a
-**plain-English reason** a person can read and check (e.g. "Requires an associate's
-degree", "Commission-only outside sales", "62 min drive from Blue Ridge, GA").
+**plain-English reason** a person can read and check, listing every rule that hit,
+e.g. "dropped: drive time 1h12m > 55m; open-ended pay (up to $100,000/yr)".
 
-### Degree rule (`hard_drop_degree`)
+### Degree rule (`hard_drop_degree`, not implemented yet)
 
 - **Drop** jobs that *require* an associate's degree or higher, or require being
   currently enrolled in a degree program.
@@ -48,35 +57,85 @@ degree", "Commission-only outside sales", "62 min drive from Blue Ridge, GA").
 
 ### Sales / insurance rule
 
-- **Drop** jobs whose main purpose is selling, including: commission-based or
-  commission-only pay, door-to-door, B2B sales, outside sales, account executive,
-  BDR/SDR, telesales, and all insurance sales/agent roles.
+- **Pay structure is the main gate for sales-type jobs** (see the pay rules below).
+  Commission language or open-ended / wide-range pay drops a job. A sales engineer or
+  phone-store job with fixed pay and no commission language is allowed.
+- **Always dropped, regardless of pay:** door-to-door, B2B / outside / field sales, and
+  all insurance roles. Matched on the job *title* (`always_drop_title_keywords`). A
+  mention only in the description goes to `borderline`
+  (`borderline_description_keywords`). Never match "insurance" in descriptions: nearly
+  every posting lists health insurance as a benefit.
 - **Keep** retail store jobs (associate, supervisor, assistant manager, store manager)
   even when the posting mentions sales goals. Driving store sales is a normal part of
   retail.
 - **When unsure, use `borderline`, not `dropped`.**
 
-### Commute rule
+### Pay rules (`pay.py`)
 
-- Measure one-way **drive time** (not miles) from `home` in settings.
+Bryan wants fixed, predictable pay: open-ended and wide-range pay is almost always
+commission.
+
+1. **Commission language first, for every job.** Any `commission_keywords` entry in the
+   title or description drops the job: "commission language", whatever the pay fields
+   say. Negations ("no commission", "non-commissioned", "not 1099") and
+   `commission_ignore_phrases` ("The Joint Commission") don't count.
+2. **Single fixed rate** (min == max): hourly or salary → passes.
+3. **Narrow hourly range** (max no more than `max_hourly_range_percent`, 30%, above the
+   min) → passes. **Wider hourly range** → dropped: "wide hourly range".
+4. **Only a minimum or only a maximum** ("From $18/hr", "Up to $100,000/yr", "$18+") →
+   dropped: "open-ended pay".
+5. **Salary (or any non-hourly) range** → dropped: "pay range".
+6. **No pay listed** → passes, tagged `no pay listed` so a later AI step can check the
+   description for hidden commission wording.
+
+Where pay comes from:
+
+- **Board estimates are not pay.** Glassdoor marks its guesses `estimated`. Indeed
+  silently substitutes its own estimate when the employer gave none; `fetch.py` patches
+  JobSpy (`label_indeed_estimates`) to label those `estimated` too. Estimated pay is
+  treated as "no pay listed". The patch depends on JobSpy internals, which is why
+  `python-jobspy` is pinned `<1.6`. Re-check the patch before upgrading.
+- **Check the fields against the description.** `parse_description_pay` reads pay
+  written in the description. If it agrees with the fields, both are judged and the
+  worse result wins. If they disagree → `borderline`. If only the description has pay,
+  that's used. Bonuses, shift differentials and sign-on amounts are not pay.
+
+### Commute rule (`commute.py`)
+
+- Measure one-way **drive time** (not miles) from `home` in settings: Nominatim
+  geocodes the job's "city, state", and the public OSRM server gives the drive time
+  (no traffic, to the town's center).
 - Drop jobs over `max_drive_minutes` (55 by default).
-- Remote jobs are kept when `include_remote = true`.
+- Remote jobs skip the check and are kept when `include_remote = true`.
+- No usable city + state, town not found, or lookup failed → `borderline`, with a
+  reason starting "check location". Network failures are never cached.
 
 ## Project layout
 
 - `src/indeed_sucks/`: the package. CLI entry point is `indeed_sucks.cli:main`,
   installed as the `indeed-sucks` command.
+  - `fetch.py`: JobSpy searches → `normalize.Job`. `normalize.py`: job shape, location
+    parsing, duplicate matching (same company + similar title + same city).
+  - `db.py`: SQLite at `private/jobs.db`: jobs, which sites each was seen on, map
+    caches, fetch runs. Jobs already seen are never processed again.
+  - `commute.py`, `pay.py`, `screen.py` (runs every rule), `verdict.py` (combines
+    findings into status + reason; the reason lists every rule that hit).
 - `tests/`: pytest tests. Use made-up data only.
 - `config/*.example.toml`: committed templates with no personal data.
 - `private/`: Bryan's real `settings.toml`, `facts.toml`, resume, application history
-  and tracker database. Read at runtime, never committed.
+  and `jobs.db`. Read at runtime, never committed. When you add a setting, add it to
+  `config/settings.example.toml` and the `Settings` dataclass in `config.py`.
 - `hooks/pre-commit`: blocks commits that include `private/` files.
 
 ## Commands
 
 - Install / sync the venv: `uv sync`
-- Run the CLI: `uv run indeed-sucks`
-- Run tests: `uv run pytest`
+- Fetch and screen: `uv run indeed-sucks fetch` (or `--term "help desk"` to search
+  one term; repeatable). Counts toward `max_runs_per_day`.
+- Show today's jobs: `uv run indeed-sucks list` (`--status dropped`, `--all`)
+- Re-screen stored jobs without fetching (after a rule change): `uv run indeed-sucks screen --again`
+- Run tests: `uv run pytest`. Tests never touch the network: mock JobSpy and the map
+  services (see `tests/conftest.py`).
 - Enable the pre-commit hook in a fresh clone: `git config core.hooksPath hooks`
 
 ## Public repo hygiene

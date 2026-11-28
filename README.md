@@ -18,11 +18,13 @@ There was a second problem too. An AI answering screening questions with nobody 
 
 To be honest about it: the fetch step still reads public listing pages, and job boards' terms generally discourage that too. The difference is that it never logs in, so there's no account at stake, and I keep the runs small: a handful of searches, a couple of times a day at most, no tricks to get around blocking.
 
+That last part cost me two job boards. The library I use, JobSpy, can only reach Glassdoor and ZipRecruiter by making its requests look like they come from a real Chrome or Safari browser, at the network level. That's a way of getting past bot detection, so I left those two out. The boards I do use (Indeed, LinkedIn, Google) still get JobSpy's standard browser-style User-Agent header. It's one fixed value, not rotated or randomized, and if a site blocks a run, the tool stops asking that site until next time.
+
 ## What it does now
 
-1. **Fetch** listings from several job boards.
+1. **Fetch** listings from the last 3 days on Indeed, LinkedIn and Google, and merge the ones posted on more than one site.
 2. **Drive-time filter**: keep jobs within a 55-minute drive of Blue Ridge, GA. Remote jobs are kept.
-3. **Screen requirements and categories**: drop jobs that need a degree or are really sales jobs (rules below).
+3. **Screen pay, requirements and categories**: drop commission and open-ended pay, jobs that need a degree, and the sales jobs I don't want (rules below).
 4. **Rank** what's left against my resume.
 5. **Draft answers** to application questions using only my own facts file.
 6. **I review and submit** every application myself.
@@ -34,9 +36,22 @@ Every job that gets filtered is marked **keep**, **borderline**, or **dropped**,
 
 **Degree requirements.** Jobs that *require* an associate's degree or higher, or require being currently enrolled in a degree program, get dropped. "Degree preferred" doesn't count. Those stay in.
 
-**Sales and insurance.** Jobs whose main purpose is selling get dropped: commission-based or commission-only pay, door-to-door, B2B, outside sales, account executive, BDR/SDR, telesales, and all insurance sales and agent roles. Retail store jobs (associate, supervisor, assistant manager, store manager) are kept even when the posting talks about sales goals, because driving store sales is a normal part of working retail. If the tool isn't sure, the job goes in borderline instead of being dropped.
+**Pay.** I want fixed, predictable pay. In my experience, when a posting is vague or gives a huge range, it's almost always commission. So:
 
-**Commute.** Jobs more than 55 minutes away by car (drive time, not miles) get dropped. Remote jobs are kept.
+- If the posting mentions commission anywhere (commission, OTE, "uncapped", "unlimited earning potential", "earn up to", 1099, base plus commission), it's dropped, no matter what the pay says. "$18/hr plus uncapped commission" is out. The keyword list is in my settings so I can add to it.
+- A single rate passes: "$18/hr" or "$52,000/yr".
+- A narrow hourly range passes, as long as the top is no more than 30% above the bottom. "$16 - $18/hr" passes and "$18 - $40/hr" doesn't.
+- Open-ended pay is dropped: "From $18/hr", "$18+", "Up to $100,000/yr".
+- Salary ranges are dropped: "$44,000 - $58,000".
+- No pay listed passes, but it gets tagged so a later step can double-check the description for hidden commission wording.
+
+Pay the job board made up doesn't count. Glassdoor and Indeed both show their own estimates when the employer didn't list pay. The tool treats those as "no pay listed" and checks the pay fields against whatever the description actually says.
+
+**Sales and insurance.** Pay is the main filter for sales-type jobs now. A sales engineer or phone-store job with fixed pay and no commission talk is fine. Door-to-door, B2B and outside sales, and anything in insurance are always dropped, whatever they pay. Retail store jobs (associate, supervisor, assistant manager, store manager) are kept even when the posting talks about sales goals, because driving store sales is a normal part of working retail. If the tool isn't sure, the job goes in borderline instead of being dropped.
+
+**Commute.** Jobs more than 55 minutes away by car (drive time, not miles) get dropped. Remote jobs are kept. Drive times come from OpenStreetMap's routing to the center of the job's town, without traffic. If a listing doesn't say which town it's in, it goes to borderline so I can check it myself.
+
+Every job gets a reason that lists every rule it hit, like "dropped: drive time 1h12m > 55m; open-ended pay (up to $100,000/yr)", so I can check the tool's work.
 
 ## Privacy
 
@@ -50,11 +65,20 @@ _Coming soon._
 
 ## Usage
 
-_Coming soon._
+```
+indeed-sucks fetch                     # search every term in my settings, then screen the results
+indeed-sucks fetch --term "help desk"  # search just one term (repeatable)
+indeed-sucks list                      # today's jobs: drive time, pay, status and why
+indeed-sucks list --status keep        # just the ones worth a look
+indeed-sucks screen --again            # re-run the filters on today's jobs after changing a rule
+```
+
+`fetch` refuses to run more than twice a day.
 
 ## Built with
 
 - [Python](https://www.python.org/)
 - [JobSpy](https://github.com/speedyapply/JobSpy) for fetching listings
 - [Ollama](https://ollama.com/) for local AI (free, runs on my own GPU)
-- [OpenStreetMap](https://www.openstreetmap.org/) services for addresses and drive times
+- [OpenStreetMap](https://www.openstreetmap.org/) services for addresses and drive times: [Nominatim](https://nominatim.org/) to find towns and [OSRM](https://project-osrm.org/) for driving routes, both used within their free-use policies (one request a second, every result cached)
+- SQLite to remember every job it has seen

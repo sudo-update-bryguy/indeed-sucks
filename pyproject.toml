@@ -5,7 +5,9 @@ description = "A free, local tool that finds job listings, filters out the ones 
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "python-jobspy>=1.5.0",
+    # fetch.py patches one JobSpy internal (Indeed pay estimates); re-check it before upgrading.
+    "python-jobspy>=1.5.0,<1.6",
+    "requests>=2.31",
 ]
 
 [project.scripts]
