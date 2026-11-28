@@ -3,6 +3,8 @@ name = "indeed-sucks"
 version = "0.1.0"
 description = "A free, local tool that finds job listings, filters out the ones I can't or don't want to do, and ranks the rest against my resume."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     # fetch.py patches one JobSpy internal (Indeed pay estimates); re-check it before upgrading.

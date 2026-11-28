@@ -137,3 +137,7 @@ indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 - pdftotext (Poppler) to read my resume locally
 - [OpenStreetMap](https://www.openstreetmap.org/) services for addresses and drive times: [Nominatim](https://nominatim.org/) to find towns and [OSRM](https://project-osrm.org/) for driving routes, both used within their free-use policies (one request a second, every result cached)
 - SQLite to remember every job it has seen
+
+## License
+
+MIT. See [LICENSE](LICENSE).
