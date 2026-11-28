@@ -33,7 +33,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     reason        TEXT,
     tags          TEXT,               -- JSON list, e.g. ["no pay listed"]
     drive_minutes REAL,
-    pay_display   TEXT
+    pay_display   TEXT,
+    rule_findings TEXT,               -- JSON [[status, text], ...] from the rule checks
+    ai_status     TEXT,               -- pending / done / skipped / failed
+    ai_key        TEXT,               -- ai.cache_key the final status was built with
+    ai_summary    TEXT                -- one line for `list`, or why the AI failed
 );
 CREATE INDEX IF NOT EXISTS jobs_dedup ON jobs (norm_company, loc_key);
 
@@ -64,6 +68,18 @@ CREATE TABLE IF NOT EXISTS drive_times (
     miles        REAL,
     looked_up_at TEXT NOT NULL,
     PRIMARY KEY (origin, place)
+);
+
+-- The model's raw answer per job, so nothing is screened twice. A new model,
+-- prompt, resume or facts file gives a new cache_key.
+CREATE TABLE IF NOT EXISTS ai_screens (
+    job_id     INTEGER NOT NULL REFERENCES jobs (id),
+    cache_key  TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    answer     TEXT NOT NULL,         -- JSON from the model
+    seconds    REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, cache_key)
 );
 
 CREATE TABLE IF NOT EXISTS fetch_runs (
@@ -100,6 +116,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
     """Bring databases made by older versions up to date."""
     added = {
         "drive_times": {"miles": "REAL"},
+        "jobs": {"rule_findings": "TEXT", "ai_status": "TEXT", "ai_key": "TEXT", "ai_summary": "TEXT"},
         "fetch_runs": {
             "planned_searches": "INTEGER",
             "completed_searches": "INTEGER NOT NULL DEFAULT 0",
@@ -111,6 +128,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         for name, kind in columns.items():
             if name not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    # Jobs screened before rule findings were stored get their (cached, cheap)
+    # rule checks run again, so the AI step can add to them.
+    conn.execute("UPDATE jobs SET screened_at = NULL WHERE screened_at IS NOT NULL AND rule_findings IS NULL")
     conn.commit()
 
 
@@ -207,12 +227,48 @@ def unscreened(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 def save_verdict(
     conn: sqlite3.Connection, job_id: int, status: str, reason: str, tags: list[str],
-    drive_minutes: float | None, pay_display: str,
+    drive_minutes: float | None, pay_display: str, rule_findings: list | None = None,
 ) -> None:  # fmt: skip
+    """Rule-check results. Jobs the rules didn't drop wait for the AI step."""
     conn.execute(
         """UPDATE jobs SET screened_at = ?, status = ?, reason = ?, tags = ?,
-               drive_minutes = ?, pay_display = ? WHERE id = ?""",
-        (now(), status, reason, json.dumps(tags), drive_minutes, pay_display, job_id),
+               drive_minutes = ?, pay_display = ?, rule_findings = ?, ai_status = ?,
+               ai_key = NULL, ai_summary = NULL WHERE id = ?""",
+        (now(), status, reason, json.dumps(tags), drive_minutes, pay_display,
+         json.dumps(rule_findings or []), "skipped" if status == "dropped" else "pending", job_id),
+    )  # fmt: skip
+
+
+def ai_todo(conn: sqlite3.Connection, key: str) -> list[sqlite3.Row]:
+    """Rule-checked jobs that weren't dropped and don't have a final status
+    built from the current AI cache key yet."""
+    return conn.execute(
+        """SELECT * FROM jobs WHERE screened_at IS NOT NULL AND ai_status != 'skipped'
+               AND (ai_status != 'done' OR ai_key IS NOT ?) ORDER BY id""",
+        (key,),
+    ).fetchall()
+
+
+def get_ai(conn: sqlite3.Connection, job_id: int, key: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM ai_screens WHERE job_id = ? AND cache_key = ?", (job_id, key)
+    ).fetchone()
+
+
+def put_ai(conn: sqlite3.Connection, job_id: int, key: str, model: str, answer: dict, seconds: float) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO ai_screens (job_id, cache_key, model, answer, seconds, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (job_id, key, model, json.dumps(answer), seconds, now()),
+    )
+
+
+def save_final(
+    conn: sqlite3.Connection, job_id: int, status: str, reason: str, ai_status: str,
+    ai_key: str | None, ai_summary: str,
+) -> None:  # fmt: skip
+    conn.execute(
+        "UPDATE jobs SET status = ?, reason = ?, ai_status = ?, ai_key = ?, ai_summary = ? WHERE id = ?",
+        (status, reason, ai_status, ai_key, ai_summary, job_id),
     )
 
 

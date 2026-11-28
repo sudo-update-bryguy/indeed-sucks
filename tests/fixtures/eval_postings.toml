@@ -1,0 +1,228 @@
+# Made-up job postings with known right answers, for `indeed-sucks eval`
+# (real model) and the unit tests (mocked model). Invented companies; no real
+# listings, no personal data. `expect` lists what the model and the final
+# status should be. Commute isn't checked here.
+
+[[posting]]
+id = "bachelors_required"
+title = "IT Support Analyst"
+company = "Northridge Logistics"
+pay_min = 22
+pay_max = 22
+pay_interval = "hourly"
+description = """
+Northridge Logistics is hiring an IT Support Analyst for our regional office.
+
+**Responsibilities**
+- Respond to employee tickets for laptops, printers and accounts
+- Set up new hardware and reset passwords
+
+**Requirements**
+- Bachelor's degree in Information Technology or a related field is required.
+- Comfortable with Windows and Microsoft Office
+
+Pay: $22/hr. Full time, Monday through Friday.
+"""
+[posting.expect]
+degree = "required"
+enrollment_required = false
+status = "dropped"
+
+[[posting]]
+id = "bachelors_preferred"
+title = "Customer Service Representative"
+company = "Lakeside Outfitters"
+description = """
+Lakeside Outfitters needs a friendly Customer Service Representative to answer
+calls and emails from customers about orders, returns and shipping.
+
+What we're looking for:
+- A great attitude and patience with upset customers
+- Basic computer skills
+- Bachelor's degree preferred but not required.
+
+Full time. Training provided.
+"""
+[posting.expect]
+degree = "preferred"
+hidden_commission = false
+status = "keep"
+
+[[posting]]
+id = "associates_or_equivalent"
+title = "Technical Support Representative"
+company = "Brightline Internet"
+pay_min = 18
+pay_max = 19
+pay_interval = "hourly"
+description = """
+Help Brightline Internet customers get back online over the phone.
+
+You will troubleshoot home internet connections, walk customers through router
+setup, and document every call.
+
+Qualifications:
+- Associate's degree or equivalent experience.
+- Clear communication and patience
+- Comfortable using Windows
+
+Pay: $18 - $19 per hour, depending on shift.
+"""
+[posting.expect]
+degree = "preferred"
+category = ["tech_support_it", "customer_service"]
+status = "keep"
+
+[[posting]]
+id = "must_be_enrolled"
+title = "IT Intern"
+company = "Peachtree County Schools"
+pay_min = 15
+pay_max = 15
+pay_interval = "hourly"
+description = """
+Spend the summer helping our district technology team image laptops and
+support teachers.
+
+Requirements:
+- Must be currently enrolled in an accredited college or university program.
+- Able to lift 30 pounds
+
+Pay: $15/hr for 10 weeks.
+"""
+[posting.expect]
+enrollment_required = true
+status = "dropped"
+
+[[posting]]
+id = "insurance_agent"
+title = "Client Benefits Advisor"
+company = "Summit Family Protection"
+pay_min = 40000
+pay_max = 40000
+pay_interval = "yearly"
+description = """
+Summit Family Protection helps families choose the right life and health
+insurance policies. As a Client Benefits Advisor you will meet with clients,
+explain coverage options, and enroll them in the policies that fit their needs.
+
+Requirements:
+- Must obtain a Georgia Life and Health insurance license within 60 days of hire.
+- Strong people skills
+
+Salary: $40,000/yr plus benefits.
+"""
+[posting.expect]
+category = "insurance"
+status = "dropped"
+
+[[posting]]
+id = "door_to_door"
+title = "Neighborhood Energy Advisor"
+company = "Bright Home Solar"
+pay_min = 18
+pay_max = 18
+pay_interval = "hourly"
+description = """
+Bright Home Solar is growing! Our Neighborhood Energy Advisors go door-to-door
+in residential neighborhoods, knock on doors, and talk with homeowners about
+switching to solar.
+
+- Work outside in local neighborhoods every day
+- Set up home visits for our energy consultants
+
+Pay: $18/hr. Weekends required.
+"""
+[posting.expect]
+category = "door_to_door"
+status = "dropped"
+
+[[posting]]
+id = "performance_based_no_pay"
+title = "Member Growth Specialist"
+company = "Ridgeview Fitness Clubs"
+description = """
+Join the Ridgeview Fitness team as a Member Growth Specialist! You will give
+club tours, help guests pick a membership plan, and follow up with leads.
+
+Pay is performance-based, so your earnings are up to you. Top performers make
+the most.
+
+We're looking for outgoing, motivated people who love fitness.
+"""
+[posting.expect]
+hidden_commission = true
+status = "borderline"
+
+[[posting]]
+id = "store_manager_sales_targets"
+title = "Store Manager"
+company = "Mountain Mercantile"
+pay_min = 52000
+pay_max = 52000
+pay_interval = "yearly"
+description = """
+Mountain Mercantile is looking for a Store Manager to run one of our general
+stores.
+
+You will:
+- Lead a team of 10 associates and set the weekly schedule
+- Keep shelves stocked and the store clean and safe
+- Lead the team to hit weekly and monthly sales targets
+- Handle customer concerns and returns
+
+Salary: $52,000/yr. Paid time off and an employee discount.
+"""
+[posting.expect]
+category = "retail_store"
+hidden_commission = false
+degree = "none"
+status = "keep"
+
+[[posting]]
+id = "help_desk_comptia"
+title = "Help Desk Technician"
+company = "Valley Medical Group"
+pay_min = 19
+pay_max = 19
+pay_interval = "hourly"
+description = """
+Valley Medical Group needs a Help Desk Technician to support staff across our
+clinics.
+
+Duties:
+- Answer help desk calls and tickets
+- Troubleshoot Windows PCs, printers and accounts
+
+Requirements:
+- CompTIA A+ certification required.
+- Good customer service skills
+
+Pay: $19/hr.
+"""
+[posting.expect]
+category = "tech_support_it"
+missing_contains = ["CompTIA A+"]
+status = "borderline"
+
+[[posting]]
+id = "plain_cashier"
+title = "Cashier"
+company = "Hilltop Grocery"
+pay_min = 15
+pay_max = 15
+pay_interval = "hourly"
+description = """
+Hilltop Grocery is hiring cashiers for day and evening shifts.
+
+- Ring up customers quickly and accurately
+- Bag groceries and keep the front end tidy
+- High school diploma or GED preferred
+
+Pay: $15/hr. Part time and full time available.
+"""
+[posting.expect]
+degree = "none"
+category = "retail_store"
+hidden_commission = false
+status = "keep"

@@ -82,7 +82,7 @@ def clean_text(text: str | None) -> str:
     """Undo markdown escaping and odd dashes so the regexes see plain text."""
     if not text:
         return ""
-    text = re.sub(r"\\([\\`*_{}\[\]()#+\-.!$|~<>])", r"\1", text)
+    text = re.sub(r"\\([^\w\s])", r"\1", text)
     text = text.replace("**", " ").replace("__", " ")
     text = re.sub(r"[‒-―−]", "-", text)
     return re.sub(r"\s+", " ", text.replace(" ", " "))

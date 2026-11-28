@@ -15,13 +15,18 @@ from indeed_sucks.config import (
     DB_PATH,
     SETTINGS_PATH,
     SettingsError,
+    load_facts,
     load_settings,
     set_drive_override,
     town_key,
 )
 from indeed_sucks.fetch import FetchError, fetch_jobs
 from indeed_sucks.normalize import parse_location
-from indeed_sucks.screen import screen_unscreened
+from indeed_sucks.ai import AIError, OllamaClient
+from indeed_sucks.ai import cache_key as ai_cache_key
+from indeed_sucks.evaluate import run_eval
+from indeed_sucks.resume import ResumeError, load_resume
+from indeed_sucks.screen import ai_screen, screen_unscreened
 from indeed_sucks.verdict import BORDERLINE, DROPPED, KEEP
 
 STATUS_ORDER = [KEEP, BORDERLINE, DROPPED]
@@ -100,8 +105,17 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         print(f"\nscreening canceled. The fetch itself finished; {left} job(s) still need "
               "screening: run `indeed-sucks screen`.")  # fmt: skip
         return 130
-    print(f"Screened {screened} job(s). Run `indeed-sucks list` to see them.")
+    waiting = conn.execute("SELECT COUNT(*) FROM jobs WHERE ai_status IN ('pending', 'failed')").fetchone()[0]
+    print(f"Rule checks done for {screened} job(s). {waiting} passed and are waiting for the AI check: "
+          "run `indeed-sucks screen`.")  # fmt: skip
     return 0
+
+
+def _ai_client(settings) -> OllamaClient:
+    return OllamaClient(
+        settings.ollama_url, settings.ai_model,
+        num_ctx=settings.ai_context_tokens, timeout=settings.ai_timeout_seconds,
+    )  # fmt: skip
 
 
 def cmd_screen(args: argparse.Namespace) -> int:
@@ -113,8 +127,47 @@ def cmd_screen(args: argparse.Namespace) -> int:
             (date.today().isoformat(),),
         )
     screened = screen_unscreened(conn, settings, _commute(conn, settings))
-    print(f"Screened {screened} job(s).")
+    print(f"Rule checks: {screened} job(s).")
+    if args.no_ai:
+        return 0
+
+    resume = load_resume()
+    facts = load_facts()
+    client = _ai_client(settings)
+    try:
+        client.check()
+    except AIError as e:
+        print(f"AI screening skipped: {e}")
+        return 1
+    todo = len(db.ai_todo(conn, ai_cache_key(settings.ai_model, resume, facts)))
+    print(f"AI screening with {settings.ai_model}: {todo} job(s) passed the rules and need it.", flush=True)
+
+    def progress(i, n, row, status, seconds, cached):
+        took = "cached" if cached else (f"{seconds:.1f}s" if seconds is not None else "failed")
+        print(f"  [{i}/{n}] {status:<10} {took:>7}  {row['title'][:55]} | {row['company'] or '?'}", flush=True)
+
+    run = ai_screen(conn, settings, client, resume, facts, progress)
+    if run.seconds:
+        avg = sum(run.seconds) / len(run.seconds)
+        print(f"Asked the model about {run.asked} job(s): {avg:.1f}s each on average "
+              f"({min(run.seconds):.1f}-{max(run.seconds):.1f}s).")  # fmt: skip
+    if run.from_cache:
+        print(f"Re-used cached answers for {run.from_cache} job(s).")
+    if run.failed:
+        print(f"{run.failed} job(s) failed and went to borderline; `indeed-sucks screen` will retry them.")
+    print("Run `indeed-sucks list` to see the results.")
     return 0
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    client = _ai_client(settings)
+    client.check()
+    report = run_eval(settings, client, load_resume(), load_facts(), progress=lambda line: print(line, flush=True))
+    print(f"\nScore: {report.passed_checks}/{report.total_checks} checks right, "
+          f"{report.passed_postings}/{report.total_postings} postings fully right. "
+          f"{report.avg_seconds:.1f}s per posting on average.")  # fmt: skip
+    return 0 if report.passed_checks == report.total_checks else 2
 
 
 def cmd_drive(args: argparse.Namespace) -> int:
@@ -190,9 +243,16 @@ def cmd_list(args: argparse.Namespace) -> int:
         else:
             drive = "?"
         why = (r["reason"] or "").removeprefix(f"{status}: ")
+        ai_line = {
+            "done": r["ai_summary"],
+            "pending": "not yet (run `indeed-sucks screen`)",
+            "skipped": "skipped (already dropped by the rules)",
+            "failed": f"failed: {r['ai_summary']}",
+        }.get(r["ai_status"], "-")
         print(f"\n[{status.upper()}] {r['title']} | {r['company'] or '?'} | {place}")
         print(f"    drive: {drive:<8} pay: {r['pay_display'] or '-'}")
         print(f"    why:   {why}")
+        print(f"    ai:    {ai_line}")
         print(f"    seen:  {sites}; posted {r['posted_date'] or '?'}")
         print(f"    url:   {r['url']}")
     return 0
@@ -216,9 +276,13 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     p_fetch.set_defaults(func=cmd_fetch)
 
-    p_screen = sub.add_parser("screen", help="screen stored jobs that haven't been screened")
-    p_screen.add_argument("--again", action="store_true", help="re-screen today's jobs too")
+    p_screen = sub.add_parser("screen", help="rule checks, then AI screening, for jobs not screened yet")
+    p_screen.add_argument("--again", action="store_true", help="re-run the rule checks on today's jobs (AI answers stay cached)")
+    p_screen.add_argument("--no-ai", action="store_true", help="rule checks only")
     p_screen.set_defaults(func=cmd_screen)
+
+    p_eval = sub.add_parser("eval", help="run the AI on the test postings in tests/fixtures and score it")
+    p_eval.set_defaults(func=cmd_eval)
 
     p_drive = sub.add_parser("drive", help="show drive time and miles from home to towns")
     p_drive.add_argument("towns", nargs="+", metavar="'City, ST'")
@@ -243,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="  %(message)s")
     try:
         return args.func(args)
-    except (SettingsError, FetchError, ValueError) as e:
+    except (SettingsError, FetchError, ResumeError, AIError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

@@ -18,6 +18,12 @@ class FakeResponse:
     def json(self):
         return self._data
 
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
 
 class FakeSession:
     """Stands in for requests.Session. `handler(url, params)` returns a FakeResponse."""

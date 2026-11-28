@@ -102,8 +102,9 @@ contact_url = ""
 # ---------------------------------------------------------------- Degree rule
 
 # Drop jobs that REQUIRE an associate's degree or higher, or require being
-# currently enrolled in a degree program. "Degree preferred" is NOT dropped.
-# (Not implemented yet.)
+# currently enrolled in a degree program. "Degree preferred" and "degree or
+# equivalent experience" are NOT dropped. The AI step decides this; false sends
+# those jobs to borderline instead of dropping them.
 hard_drop_degree = true
 
 # ---------------------------------------------------------------- Pay rules
@@ -163,6 +164,24 @@ borderline_description_keywords = [
 
 # Excluded job categories, for reference. The rules above implement them.
 excluded_categories = ["sales", "insurance"]
+
+# ---------------------------------------------------------------- AI screening
+
+# Local model run by Ollama. Free, nothing leaves this computer.
+# qwen2.5:7b: 7.6B parameters, 4-bit (Q4_K_M), 4.7 GB, fits a 6 GB RTX 2060.
+ollama_url = "http://localhost:11434"
+ai_model = "qwen2.5:7b"
+
+# Context window for each job (posting + resume + instructions). 6144 tokens
+# fits the longest postings seen so far (~13,000 characters) and keeps the
+# model on the GPU; at 8192 about 17% of it spilled onto the CPU.
+ai_context_tokens = 6144
+
+# Longer descriptions are cut to this many characters before the model sees them.
+ai_max_description_chars = 14000
+
+# Give up on one job after this many seconds.
+ai_timeout_seconds = 300
 
 # ---------------------------------------------------------------- Drive-time overrides
 

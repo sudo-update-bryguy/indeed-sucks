@@ -60,12 +60,62 @@ Every filtered job gets a **status** (`keep`, `borderline`, or `dropped`) and a
 **plain-English reason** a person can read and check, listing every rule that hit,
 e.g. "dropped: drive time 1h12m > 65m; open-ended pay (up to $100,000/yr)".
 
-### Degree rule (`hard_drop_degree`, not implemented yet)
+### Degree rule (`hard_drop_degree`, decided by the AI step)
 
-- **Drop** jobs that *require* an associate's degree or higher, or require being
-  currently enrolled in a degree program.
-- **Do not drop** "degree preferred", "degree or equivalent experience", or similar.
-- When the wording is ambiguous, use `borderline`.
+- **Drop** jobs that *require* an associate's degree or higher ("degree required"), or
+  require being currently enrolled in a school program ("degree required: must be
+  currently enrolled"), each with the posting's own words as a quote.
+- **Do not drop** "degree preferred", "a plus", "degree or equivalent experience",
+  "degree or N years of experience": those are `preferred`.
+- When the wording is ambiguous, use `borderline`. `hard_drop_degree = false` sends
+  required-degree jobs to borderline instead.
+
+### AI screening (`ai.py`, `screen.py`, `evaluate.py`)
+
+Runs after the rule checks, only on jobs they didn't drop, with a local Ollama model
+(`ai_model`, now `qwen2.5:7b`: 7.6B, Q4_K_M, fits the 6 GB RTX 2060 at
+`ai_context_tokens = 6144`; at 8192 part of it spilled onto the CPU).
+
+- **Inputs:** the posting, Bryan's resume (`private/resume.txt`, extracted locally from
+  `private/resume.pdf` by pdftotext), and only the *filled-in* answers from
+  `private/facts.toml`. Never anything else about Bryan. The resume never leaves this
+  machine and never goes into committed files, tests, fixtures or logs.
+- **Output:** JSON via Ollama's `format` (schema in `ai.SCHEMA`), temperature 0:
+  degree, enrollment_required, category, hidden_commission, missing_requirements, and
+  a word-for-word quote for every field that would trigger a filter.
+- **Don't trust it blindly.** Every triggering quote must actually appear in the
+  posting (`quote_found`: ignores case, spacing, markdown, curly quotes; allows "...").
+  A quote that isn't there, a "required" degree whose own quote says preferred/or
+  experience, or an invalid value → `borderline` "AI unsure: <field>". The AI alone
+  never drops a job on unverified evidence.
+- **Keyword cross-check** (`keyword_precheck`): degree / bachelor's / associate's,
+  school enrollment, insurance-agent wording, door-to-door, and performance-based pay
+  wording. If a keyword hits but the model says no → `borderline` "AI and keyword
+  check disagree: <field>".
+- **Rules after screening:**
+  - degree required / enrollment required → dropped (see the degree rule).
+  - category door_to_door, b2b_outside_sales, insurance → dropped, with the quote.
+  - hidden_commission → borderline "possible commission (quote)".
+  - sales_primary with fixed pay and no commission → kept (the pay rules already ran).
+  - retail_store jobs that mention sales goals or targets → kept.
+  - missing_requirements → borderline "requires X (quote)". Code-side guard
+    (`requirement_counts`): only licenses, certifications, years/months of experience,
+    or named products count; degrees are left to the degree field; a named product
+    that's on the resume isn't missing; anything quoted as preferred / a plus is
+    ignored. Known weakness: years/months requirements can't be checked against the
+    resume in code, so the model's word is taken (borderline, never dropped).
+- **Caching:** the model's raw answer is stored per job in `ai_screens` under
+  `ai.cache_key` (model + `PROMPT_VERSION` + prompt + resume + facts). Nothing is asked
+  twice; changing any of those re-asks. Findings are recomputed from the cached answer
+  each time, so rule changes never need the model. **Bump `PROMPT_VERSION` whenever
+  you change the prompt or schema.** Failures (Ollama down, bad JSON) go borderline
+  and are not cached, so the next `screen` retries them.
+- **Eval:** `indeed-sucks eval` runs the real model on the made-up postings in
+  `tests/fixtures/eval_postings.toml` and scores them. Unit tests check the same
+  fixtures with perfect mocked answers. When you change the prompt, run the eval
+  before and after. The prompt was tuned on these fixtures, so a perfect score isn't
+  proof of real-world accuracy: spot-check real jobs too. Never put example values
+  in the prompt that match a fixture (an early "e.g. CompTIA A+" leaked into answers).
 
 ### Sales / insurance rule
 
@@ -155,8 +205,12 @@ Where pay comes from:
     parsing, duplicate matching (same company + similar title + same city).
   - `db.py`: SQLite at `private/jobs.db`: jobs, which sites each was seen on, map
     caches, fetch runs. Jobs already seen are never processed again.
-  - `commute.py`, `pay.py`, `screen.py` (runs every rule), `verdict.py` (combines
-    findings into status + reason; the reason lists every rule that hit).
+  - `commute.py`, `pay.py`, `screen.py` (runs every rule, then the AI step),
+    `verdict.py` (combines findings into status + reason; the reason lists every rule
+    that hit).
+  - `ai.py` (Ollama client, prompt, evidence check, keyword cross-check, rules on the
+    answer), `resume.py` (local resume text), `evaluate.py` (`indeed-sucks eval`).
+- `tests/fixtures/eval_postings.toml`: made-up postings with known answers.
 - `tests/`: pytest tests. Use made-up data only.
 - `config/*.example.toml`: committed templates with no personal data.
 - `private/`: Bryan's real `settings.toml`, `facts.toml`, resume, application history
@@ -170,9 +224,12 @@ Where pay comes from:
 - Fetch and screen: `uv run indeed-sucks fetch` (or `--term "help desk"` to search
   one term; repeatable). Counts toward `max_runs_per_day`.
 - Show today's jobs: `uv run indeed-sucks list` (`--status dropped`, `--all`)
-- Re-screen stored jobs without fetching (after a rule change): `uv run indeed-sucks screen --again`
-- Run tests: `uv run pytest`. Tests never touch the network: mock JobSpy and the map
-  services (see `tests/conftest.py`).
+- Rule checks + AI screening for anything not screened yet: `uv run indeed-sucks screen`
+  (`--no-ai` for rules only). `fetch` runs the rule checks only.
+- Re-run rule checks on today's jobs (cached AI answers are re-used): `uv run indeed-sucks screen --again`
+- Score the model on the fixtures (needs Ollama running): `uv run indeed-sucks eval`
+- Run tests: `uv run pytest`. Tests never touch the network or Ollama: mock JobSpy,
+  the map services and the model (see `tests/conftest.py`, `tests/test_ai.py`).
 - Enable the pre-commit hook in a fresh clone: `git config core.hooksPath hooks`
 
 ## Public repo hygiene

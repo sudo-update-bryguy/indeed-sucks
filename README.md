@@ -26,17 +26,29 @@ The two boards I do use, Indeed and LinkedIn, still get JobSpy's standard browse
 
 1. **Fetch** listings from the last 3 days on Indeed and LinkedIn, and merge the ones posted on both.
 2. **Drive-time filter**: keep jobs within a 65-minute drive of Blue Ridge, GA. Remote jobs are kept.
-3. **Screen pay, requirements and categories**: drop commission and open-ended pay, jobs that need a degree, and the sales jobs I don't want (rules below).
-4. **Rank** what's left against my resume.
-5. **Draft answers** to application questions using only my own facts file.
-6. **I review and submit** every application myself.
-7. **Track** what I've applied to so I never apply twice.
+3. **Screen pay and categories with plain rules**: drop commission and open-ended pay and the sales jobs I don't want (rules below).
+4. **AI screening on my own computer**: a local model (qwen2.5:7b through Ollama, free) reads each job that's left, next to my resume, and checks for degree requirements, hidden commission, the wrong kind of job, and requirements I don't meet. It has to quote the posting for anything it flags, and the tool checks those quotes.
+5. **Rank** what's left against my resume.
+6. **Draft answers** to application questions using only my own facts file.
+7. **I review and submit** every application myself.
+8. **Track** what I've applied to so I never apply twice.
 
 Every job that gets filtered is marked **keep**, **borderline**, or **dropped**, with a plain-English reason, so I can see why and catch mistakes.
 
 ## What gets filtered out
 
-**Degree requirements.** Jobs that *require* an associate's degree or higher, or require being currently enrolled in a degree program, get dropped. "Degree preferred" doesn't count. Those stay in.
+**Degree requirements.** Jobs that *require* an associate's degree or higher, or require being currently enrolled in a degree program, get dropped. "Degree preferred" and "degree or equivalent experience" don't count. Those stay in.
+
+**What the AI checks, and how I keep it honest.** After the rules, a local AI model reads each remaining posting next to my resume. Nothing leaves my computer. It answers in a fixed format: does the job require a degree, does it require being enrolled in school, what kind of job is it really, does the pay secretly depend on sales, and what does the job require that my resume doesn't show (licenses, certifications, years of experience, specific software). Then:
+
+- A required degree or required enrollment drops the job. So does a job that's really door-to-door, B2B or outside sales, or insurance.
+- Pay that sounds like commission ("performance-based", "your earnings are up to you") goes to borderline.
+- A missing license or certification goes to borderline, like "requires CompTIA A+ certification", so I can decide.
+- A sales job with fixed pay and no commission talk stays in, and so does a store job that mentions sales targets.
+
+AI models can make things up, so the AI never gets the last word on its own. It has to quote the posting word for word for anything it flags, and the tool checks that the quote is really there. If it isn't, the job goes to borderline marked "AI unsure" instead of being dropped. A simple keyword search runs on every posting too, and if it and the AI disagree, the job goes to borderline. The AI also only knows what's on my resume and in my facts file, so it can't decide I have experience I don't.
+
+I test it with `indeed-sucks eval`, which runs it on ten made-up postings with known right answers.
 
 **Pay.** I want fixed, predictable pay. In my experience, when a posting is vague or gives a huge range, it's almost always commission. So:
 
@@ -79,7 +91,9 @@ indeed-sucks fetch                     # search every term in my settings, then 
 indeed-sucks fetch --term "help desk"  # search just one term (repeatable)
 indeed-sucks list                      # today's jobs: drive time, pay, status and why
 indeed-sucks list --status keep        # just the ones worth a look
+indeed-sucks screen                    # AI screening for jobs that passed the rules (results are cached)
 indeed-sucks screen --again            # re-run the filters on today's jobs after changing a rule
+indeed-sucks eval                      # score the AI on the made-up test postings
 indeed-sucks drive "Ellijay, GA"       # drive time, miles, and whether it's checked or estimated
 indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 ```
@@ -90,6 +104,7 @@ indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 
 - [Python](https://www.python.org/)
 - [JobSpy](https://github.com/speedyapply/JobSpy) for fetching listings
-- [Ollama](https://ollama.com/) for local AI (free, runs on my own GPU)
+- [Ollama](https://ollama.com/) for local AI (free, runs on my own GPU), with [Qwen2.5 7B](https://ollama.com/library/qwen2.5)
+- pdftotext (Poppler) to read my resume locally
 - [OpenStreetMap](https://www.openstreetmap.org/) services for addresses and drive times: [Nominatim](https://nominatim.org/) to find towns and [OSRM](https://project-osrm.org/) for driving routes, both used within their free-use policies (one request a second, every result cached)
 - SQLite to remember every job it has seen

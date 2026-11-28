@@ -14,6 +14,7 @@ PRIVATE_DIR = PROJECT_ROOT / "private"
 SETTINGS_PATH = PRIVATE_DIR / "settings.toml"
 EXAMPLE_SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.example.toml"
 DB_PATH = PRIVATE_DIR / "jobs.db"
+FACTS_PATH = PRIVATE_DIR / "facts.toml"
 
 
 class SettingsError(Exception):
@@ -47,6 +48,11 @@ class Settings:
     always_drop_title_keywords: list[str] = field(default_factory=list)
     borderline_description_keywords: list[str] = field(default_factory=list)
     excluded_categories: list[str] = field(default_factory=list)
+    ollama_url: str = "http://localhost:11434"
+    ai_model: str = "qwen2.5:7b"
+    ai_context_tokens: int = 6144
+    ai_max_description_chars: int = 14000
+    ai_timeout_seconds: float = 300
 
     @classmethod
     def from_dict(cls, data: dict) -> Settings:
@@ -75,6 +81,16 @@ def town_key(town: str) -> str | None:
     if not city or not state:
         return None
     return f"{" ".join(w[:1].upper() + w[1:] for w in city.split())}, {state}"
+
+
+def load_facts(path: Path = FACTS_PATH) -> dict:
+    """Answers from private/facts.toml that have been filled in. Blank ("")
+    answers are left out: the tool must never guess them."""
+    if not path.exists():
+        return {}
+    with path.open("rb") as f:
+        data = tomllib.load(f)
+    return {k: v for k, v in data.items() if v != "" and v is not None}
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> Settings:
