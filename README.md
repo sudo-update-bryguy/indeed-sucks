@@ -129,6 +129,40 @@ indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 
 `fetch` refuses to run more than twice a day. A run only counts if it finishes, or gets through more than half its searches. If I stop one early with Ctrl+C, it keeps the jobs it already found and doesn't use up a run.
 
+## Engineering notes
+
+Things I found while building this, and what I did about them.
+
+### Job boards
+- **JobSpy disguises itself as a browser.** For Glassdoor and ZipRecruiter it fakes a Chrome/Safari network fingerprint to get past bot detection. That breaks my own no-workarounds rule, so I turned both boards off.
+- **LinkedIn and Google block automated requests.** LinkedIn returned a 429 ("too many requests") on the very first search of a full run, and again after waiting a minute. Google now serves a JavaScript redirect page to anything that isn't a real browser. Getting past either would take the kind of workaround I ruled out, so both are off. Indeed is the only source right now.
+- **Canceled runs used to count against the daily limit.** Jobs were only saved at the end, so Ctrl+C lost everything. Now jobs are saved after each search, and a run only counts if it finishes or gets through more than half of its searches.
+
+### Pay
+- **Indeed fills in its own pay estimate** when the employer doesn't list one, and labels it like real pay. I patched that so estimates count as "no pay listed", and pinned python-jobspy below 1.6 because the patch depends on its internals.
+- **The pay fields and the description don't always agree.** When they say roughly the same thing, both get judged and the stricter result wins. When they disagree, the job goes to borderline. Either way, a range in one place can't hide behind a single rate in the other.
+- **Keyword false alarms:** "1099" matched a contract job's "W-2, 1099, C2C" line, which isn't commission, so 1099 is now its own borderline flag. Phrases like "no commission" and "The Joint Commission" (a hospital accreditation group) are ignored. The insurance keyword rule only looks at job titles, because almost every description mentions health insurance as a benefit. The AI step catches insurance jobs from the description instead.
+
+### Drive time
+- **One correction factor can't fit the mountains.** OpenStreetMap routing ran 15 to 19% slower than Google Maps for towns south of Blue Ridge (Canton and Dahlonega), but only about 3% slower toward Cleveland, TN. Any single factor was minutes off somewhere. Now times I've checked on Google Maps always win, the factor is only a fallback, and any unchecked town within 10 minutes of my limit goes to borderline so I can look it up once with `drive-set`.
+- **Geocoding bug:** "Jasper, GA" matched Jasper County in central Georgia and came back as over 3 hours. Lookups now only accept a match that is the town itself.
+
+### AI screening (local model on an RTX 2060)
+- **Fitting the GPU:** an 8,192-token context pushed part of the model onto the CPU, so I set it to 6,144, which keeps it almost entirely on the GPU and still fits long postings.
+- **The model can't be trusted to quote correctly,** so every evidence quote is checked against the actual posting. If the quote isn't there, the job goes to borderline as "AI unsure" instead of being dropped. A cheap keyword pre-check runs too, and disagreements go to borderline.
+- **My own prompt leaked into the answers.** The first eval scored 25/28: an example I put in the prompt ("CompTIA A+") showed up in answers, soft skills were listed as missing requirements, and "performance-based pay" was missed. I removed the example and added code-level guards.
+- **Missing requirements were too broad.** "6 months experience using a computer" got flagged even though my resume obviously covers it. Now only licenses, certifications, and years or months of experience in a specific named field or role count.
+- **The eval was tuned on its own test set,** so a perfect score proves the rules work, not that the model reads real postings well. The review page has an "AI got this wrong" button, and those cases become a separate real-world test with `eval --real`.
+
+### Drafting answers
+- **The model made up a story** for an upset-customer question when I hadn't written one. Story questions now only use what I wrote in my stories file, or come back as "ASK BRYAN".
+- **Pay answers use the posting first:** a fixed rate or the top of a narrow range, and my own desired pay only when the job doesn't list either.
+
+### Known limitations
+- Indeed is the only source.
+- Fit scores from a 7B model are rough. The first version gave six of seven kept jobs a 3/10, including an entry-level cleaning job marked down for not having cleaning experience. After one recalibration most land at 5, so I treat the score as a hint.
+- Whether my resume covers "N years in field X" is still the model's call. When it's wrong, the job lands in borderline, never dropped.
+
 ## Built with
 
 - [Python](https://www.python.org/)
