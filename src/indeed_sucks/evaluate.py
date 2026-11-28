@@ -36,9 +36,7 @@ def load_postings(path: Path = FIXTURES) -> list[dict]:
         return tomllib.load(f)["posting"]
 
 
-def judge_posting(
-    posting: dict, answer: dict, settings: Settings, resume: str | None = None
-) -> tuple[str, str, list[tuple[str, bool, str]]]:
+def judge_posting(posting: dict, answer: dict, settings: Settings) -> tuple[str, str, list[tuple[str, bool, str]]]:
     """Final status the tool would give (rules + AI, no commute), and each
     expectation as (name, passed, what we got)."""
     title, desc = posting["title"], posting["description"]
@@ -50,7 +48,7 @@ def judge_posting(
         contractor_keywords=settings.contractor_keywords,
         max_hourly_range_percent=settings.max_hourly_range_percent,
     )  # fmt: skip
-    ai_findings, _ = ai.interpret(answer, title, desc, resume, settings.hard_drop_degree)
+    ai_findings, _ = ai.interpret(answer, title, desc, settings.hard_drop_degree)
     status, reason = combine([*check_job_type(title, desc, settings), *pay.findings, *ai_findings])
 
     expect = posting["expect"]
@@ -64,6 +62,9 @@ def judge_posting(
     missing = [str(m.get("requirement", "")) for m in answer.get("missing_requirements") or [] if isinstance(m, dict)]
     for needle in expect.get("missing_contains", []):
         checks.append((f"missing '{needle}'", any(needle.lower() in m.lower() for m in missing), repr(missing)))
+    if expect.get("no_requirement_flags"):
+        flagged = [f.text for f in ai_findings if f.text.startswith(("requires ", "AI unsure: missing_requirements"))]
+        checks.append(("no requirement flags", not flagged, repr(flagged)))
     if "status" in expect:
         checks.append(("final status", status == expect["status"], f"{status} ({reason})"))
     return status, reason, checks
@@ -80,7 +81,7 @@ def run_eval(
         started = time.monotonic()
         answer, _ = client.screen(prompt)
         report.seconds.append(time.monotonic() - started)
-        status, reason, checks = judge_posting(posting, answer, settings, resume)
+        status, reason, checks = judge_posting(posting, answer, settings)
         ok = all(passed for _, passed, _ in checks)
         report.total_postings += 1
         report.passed_postings += ok

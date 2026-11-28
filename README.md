@@ -18,13 +18,15 @@ There was a second problem too. An AI answering screening questions with nobody 
 
 To be honest about it: the fetch step still reads public listing pages, and job boards' terms generally discourage that too. The difference is that it never logs in, so there's no account at stake, and I keep the runs small: a handful of searches, a couple of times a day at most, no tricks to get around blocking.
 
-That last part cost me three job boards. The library I use, JobSpy, can only reach Glassdoor and ZipRecruiter by making its requests look like they come from a real Chrome or Safari browser, at the network level. That's a way of getting past bot detection, so I left those two out. Google Jobs is out too: Google now shows a "turn on JavaScript" page to anything that isn't a real browser, and getting around that is the same kind of trick.
+That last part cost me four job boards. The library I use, JobSpy, can only reach Glassdoor and ZipRecruiter by making its requests look like they come from a real Chrome or Safari browser, at the network level. That's a way of getting past bot detection, so I left those two out. Google Jobs is out too: Google now shows a "turn on JavaScript" page to anything that isn't a real browser, and getting around that is the same kind of trick.
 
-The two boards I do use, Indeed and LinkedIn, still get JobSpy's standard browser-style User-Agent header. It's one fixed value, not rotated or randomized. The tool waits between every request (10 seconds between LinkedIn job pages, because it complained at 3). If a site says "too many requests", it waits a minute and tries once more. If it says no again, the tool leaves that site alone until the next run.
+LinkedIn is out as well. It answered "too many requests" to the very first search of a full run, before the tool had loaded a single job page. After waiting a minute, it said the same thing again. The only ways past that are proxies and other tricks I've ruled out, so I turned it off.
+
+That leaves Indeed as the only source. It still gets JobSpy's standard browser-style User-Agent header, which is one fixed value, not rotated or randomized. The tool waits between every search. If a site says "too many requests", it waits a minute and tries once more. If it says no again, the tool leaves that site alone until the next run.
 
 ## What it does now
 
-1. **Fetch** listings from the last 3 days on Indeed and LinkedIn, and merge the ones posted on both.
+1. **Fetch** listings from the last 3 days on Indeed, and merge duplicates (the same job posted more than once).
 2. **Drive-time filter**: keep jobs within a 65-minute drive of Blue Ridge, GA. Remote jobs are kept.
 3. **Screen pay and categories with plain rules**: drop commission and open-ended pay and the sales jobs I don't want (rules below).
 4. **AI screening on my own computer**: a local model (qwen2.5:7b through Ollama, free) reads each job that's left, next to my resume, and checks for degree requirements, hidden commission, the wrong kind of job, and requirements I don't meet. It has to quote the posting for anything it flags, and the tool checks those quotes.
@@ -39,7 +41,7 @@ Every job that gets filtered is marked **keep**, **borderline**, or **dropped**,
 
 **Degree requirements.** Jobs that *require* an associate's degree or higher, or require being currently enrolled in a degree program, get dropped. "Degree preferred" and "degree or equivalent experience" don't count. Those stay in.
 
-**What the AI checks, and how I keep it honest.** After the rules, a local AI model reads each remaining posting next to my resume. Nothing leaves my computer. It answers in a fixed format: does the job require a degree, does it require being enrolled in school, what kind of job is it really, does the pay secretly depend on sales, and what does the job require that my resume doesn't show (licenses, certifications, years of experience, specific software). Then:
+**What the AI checks, and how I keep it honest.** After the rules, a local AI model reads each remaining posting next to my resume. Nothing leaves my computer. It answers in a fixed format: does the job require a degree, does it require being enrolled in school, what kind of job is it really, does the pay secretly depend on sales, and what does the job require that my resume doesn't show. That last one only counts licenses, certifications, and a set number of years in a specific field or role. General skills like computer use, communication, customer service or lifting don't count, even when a posting puts "6 months" in front of them. Then:
 
 - A required degree or required enrollment drops the job. So does a job that's really door-to-door, B2B or outside sales, or insurance.
 - Pay that sounds like commission ("performance-based", "your earnings are up to you") goes to borderline.
@@ -48,7 +50,7 @@ Every job that gets filtered is marked **keep**, **borderline**, or **dropped**,
 
 AI models can make things up, so the AI never gets the last word on its own. It has to quote the posting word for word for anything it flags, and the tool checks that the quote is really there. If it isn't, the job goes to borderline marked "AI unsure" instead of being dropped. A simple keyword search runs on every posting too, and if it and the AI disagree, the job goes to borderline. The AI also only knows what's on my resume and in my facts file, so it can't decide I have experience I don't.
 
-I test it with `indeed-sucks eval`, which runs it on ten made-up postings with known right answers.
+I test it with `indeed-sucks eval`, which runs it on a set of test postings with known right answers. Most are made up; one uses the exact wording of a real Lowe's posting the AI once flagged by mistake.
 
 **Pay.** I want fixed, predictable pay. In my experience, when a posting is vague or gives a huge range, it's almost always commission. So:
 

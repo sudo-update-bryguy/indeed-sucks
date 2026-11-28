@@ -28,7 +28,7 @@ from indeed_sucks.pay import clean_text
 from indeed_sucks.verdict import BORDERLINE, DROPPED, KEEP, Finding
 
 # Bump when the prompt or schema changes, so cached answers are redone.
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 
 CATEGORIES = [
     "retail_store",
@@ -108,9 +108,13 @@ hidden_commission: true if the pay depends on sales performance in ANY wording. 
 A plain hourly wage or salary is false. Being asked to meet sales goals while paid a fixed wage is false.
 commission_quote: the exact words about pay. "" if false.
 
-missing_requirements: REQUIRED qualifications in the posting that the RESUME does not show. ONLY these kinds count:
-a license, a certification, a specific number of years of experience, or a specific named software or system.
-- NEVER list skills or traits (communication, patience, attitude, motivation, teamwork, people skills).
+missing_requirements: REQUIRED qualifications in the posting that the RESUME does not show. ONLY three kinds count:
+1. a license,
+2. a certification,
+3. a stated number of years or months of experience in a specific named field or role.
+- NEVER list general skills, even when the posting puts a number of months or years on them: using a computer,
+  using technology or phones, communication, customer service, lifting, typing, teamwork, attitude.
+- NEVER list software or tools unless the posting requires a certification in them.
 - Skip anything described as preferred, "a plus", "nice to have", "bonus", or "or equivalent".
 - Skip degrees and school enrollment (the degree fields cover them).
 - Skip physical requirements, schedules, age, background checks and drug tests.
@@ -287,47 +291,36 @@ def _q(quote: str) -> str:
     return f'"{quote[:140]}{"..." if len(quote) > 140 else ""}"'
 
 
-_HARD_REQUIREMENT = re.compile(
-    r"licen[cs]e|certif|clearance|\bCDL\b|\d+\+?\s*(?:years?|yrs|months?)|\b(?:one|two|three|four|five|six)\s+years?", re.I
+_CREDENTIAL = re.compile(r"licen[cs]e|licensure|certif|clearance|\bCDL\b", re.I)
+_DURATION = re.compile(
+    r"(?:\b\d+(?:\.\d+)?|\b(?:one|two|three|four|five|six|seven|eight|nine|ten))\s*\+?\s*(?:years?|yrs?|months?|mos?)\b",
+    re.I,
 )
-_GENERIC = {
-    "experience", "years", "year", "certification", "certified", "certificate", "license", "licensed", "skills",
-    "knowledge", "proficiency", "proficient", "using", "comfortable", "ability", "strong", "with", "and", "the",
-    "required", "requirement", "must", "have", "basic", "working",
-}  # fmt: skip
+_GENERAL_SKILL = re.compile(
+    r"\b(computers?|technology|smart\s*phones?|tablets?|typing|data\s+entry|microsoft\s+office|ms\s+office|internet"
+    r"|e-?mail|communicat\w*|interpersonal|people\s+skills|customer\s+service|customer[\s-]facing|customer\s+experience"
+    r"|client\s+service|cash\s+handling|phone\s+etiquette|lift\w*|physical\w*|standing|multitask\w*|teamwork"
+    r"|team\s+player|organiz\w*|time\s+management|problem[\s-]solving|work\s+experience|job\s+experience"
+    r"|employment\s+history|any\s+(?:field|industry))\b",
+    re.I,
+)
 
 
-def _names_something(requirement: str) -> list[str]:
-    """Capitalized words or product-like tokens after the first word ("CompTIA",
-    "A+", "Salesforce"). Empty for plain phrases like "clear communication"."""
-    words = re.findall(r"[A-Za-z][\w+#./-]*\+?", requirement)
-    first_counts = words and (
-        re.search(r"[A-Z].*[A-Z]|[\d+#]", words[0]) or (len(words) == 1 and words[0][0].isupper())
-    )
-    rest = [w for w in words[1:] if (w[0].isupper() or re.search(r"[\d+#]", w)) and w.lower() not in _GENERIC]
-    return ([words[0]] if first_counts and words[0].lower() not in _GENERIC else []) + rest
-
-
-def requirement_counts(requirement: str, resume: str | None) -> bool:
-    """Code-side guard on the model's missing_requirements. Only real
-    qualifications count (a license, certification, years of experience, or a
-    named product), degrees are left to the degree field, and anything whose
-    named parts all appear in the resume isn't missing."""
+def requirement_counts(requirement: str) -> bool:
+    """Code-side guard on the model's missing_requirements. Only these count:
+    a license, a certification, or a number of years/months of experience in a
+    specific field or role. General skills never count, even with a number
+    ("6 months experience using a computer"). Degrees and enrollment are left
+    to their own fields so they aren't reported twice."""
     if _DEGREE.search(requirement) or _ENROLLED.search(requirement):
         return False
-    named = _names_something(requirement)
-    if not (_HARD_REQUIREMENT.search(requirement) or named):
-        return False
-    if resume and named and not _HARD_REQUIREMENT.search(requirement):
-        have = resume.lower()
-        if all(re.search(r"(?<!\w)" + re.escape(n.lower()) + r"(?!\w)", have) for n in named):
-            return False
-    return True
+    if _CREDENTIAL.search(requirement):
+        return True
+    return bool(_DURATION.search(requirement)) and not _GENERAL_SKILL.search(requirement)
 
 
 def interpret(
-    answer: dict, title: str, description: str | None, resume: str | None = None,
-    hard_drop_degree: bool = True,
+    answer: dict, title: str, description: str | None, hard_drop_degree: bool = True
 ) -> tuple[list[Finding], str]:
     """Turn the model's answer into findings, checking every quote that would
     trigger a filter. Returns (findings, one-line summary for `list`)."""
@@ -408,13 +401,13 @@ def interpret(
         req, quote = str(item.get("requirement") or "").strip(), str(item.get("quote") or "")
         if not req:
             continue
-        if not requirement_counts(req, resume):
+        if not requirement_counts(req):
             continue
         if not quote_found(quote, description):
             unsure.append(f"missing_requirements ({req})")
             continue
-        if _SOFTENERS.search(quote) or not requirement_counts(req, resume):
-            continue  # preferred, not a real qualification, or on the resume
+        if _SOFTENERS.search(quote):
+            continue  # listed as preferred / a plus: ignored by the rules
         shown_missing.append(req)
         findings.append(Finding(BORDERLINE, f"requires {req} ({_q(quote)})"))
 

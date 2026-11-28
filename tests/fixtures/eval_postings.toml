@@ -1,6 +1,8 @@
 # Made-up job postings with known right answers, for `indeed-sucks eval`
-# (real model) and the unit tests (mocked model). Invented companies; no real
-# listings, no personal data. `expect` lists what the model and the final
+# (real model) and the unit tests (mocked model). Invented companies, no
+# personal data. Most postings are made up; the two requirement lines in
+# general_computer_experience are copied from a real retail posting that the
+# model once flagged by mistake. `expect` lists what the model and the final
 # status should be. Commute isn't checked here.
 
 [[posting]]
@@ -225,4 +227,25 @@ Pay: $15/hr. Part time and full time available.
 degree = "none"
 category = "retail_store"
 hidden_commission = false
+status = "keep"
+
+[[posting]]
+id = "general_computer_experience"
+title = "Sales Associate - Building Materials"
+company = "Ridgeline Home Supply"
+description = """
+Help customers find lumber, drywall and building supplies, load orders, and keep
+the aisles stocked and safe.
+
+Minimum Qualifications
+- High school diploma or equivalent.
+- 6 Months Experience using a computer, including inputting, accessing, modifying, or outputting information
+- 6 Months Experience using common retail technology, such as smart phones and tablets
+- Able to lift 50 pounds
+
+Full time, day shift.
+"""
+[posting.expect]
+degree = "none"
+no_requirement_flags = true
 status = "keep"

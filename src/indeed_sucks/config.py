@@ -31,7 +31,7 @@ class Settings:
     drive_time_overrides: dict[str, float] = field(default_factory=dict)
     include_remote: bool = True
     search_terms: list[str] = field(default_factory=list)
-    sites: list[str] = field(default_factory=lambda: ["indeed", "linkedin"])
+    sites: list[str] = field(default_factory=lambda: ["indeed"])
     search_radius_miles: int = 60
     hours_old: int = 72
     results_per_site: int = 25

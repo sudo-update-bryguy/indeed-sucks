@@ -126,11 +126,11 @@ def test_missing_requirements():
     f, summary = interpret(answer(category="tech_support_it", missing_requirements=[
         {"requirement": "CompTIA A+ certification", "quote": "CompTIA A+ certification required."},
         {"requirement": "Forklift license", "quote": "A forklift license is a plus."},  # preferred: ignored
-        {"requirement": "Cisco CCNA", "quote": "CCNA required"},  # not in posting
+        {"requirement": "Cisco CCNA certification", "quote": "CCNA certification required"},  # not in posting
     ]), "Help Desk", desc)  # fmt: skip
     assert 'requires CompTIA A+ certification ("CompTIA A+ certification required.")' in texts(f)
     assert "Forklift" not in texts(f)
-    assert "AI unsure: missing_requirements (Cisco CCNA)" in texts(f)
+    assert "AI unsure: missing_requirements (Cisco CCNA certification)" in texts(f)
     assert "missing: CompTIA A+ certification" in summary
 
 
@@ -188,6 +188,12 @@ PERFECT = {
     "help_desk_comptia": answer(category="tech_support_it", missing_requirements=[
         {"requirement": "CompTIA A+ certification", "quote": "CompTIA A+ certification required."}]),
     "plain_cashier": answer(category="retail_store"),
+    # The model lists the general computer lines anyway; the code guard must ignore them.
+    "general_computer_experience": answer(category="retail_store", missing_requirements=[
+        {"requirement": "6 months experience using a computer",
+         "quote": "6 Months Experience using a computer, including inputting, accessing, modifying, or outputting information"},
+        {"requirement": "6 months experience using common retail technology",
+         "quote": "6 Months Experience using common retail technology, such as smart phones and tablets"}]),
 }  # fmt: skip
 
 
@@ -218,13 +224,13 @@ class FakeOllama:
 def test_eval_scores_a_perfect_model(settings):
     by_title = {p["title"]: PERFECT[p["id"]] for p in load_postings()}
     report = run_eval(settings, FakeOllama(by_title), FAKE_RESUME, {}, progress=lambda line: None)
-    assert report.passed_checks == report.total_checks and report.passed_postings == 10
+    assert report.passed_checks == report.total_checks and report.passed_postings == len(PERFECT)
 
 
 def test_eval_reports_wrong_answers(settings):
     lines = []
     report = run_eval(settings, FakeOllama(), FAKE_RESUME, {}, progress=lines.append)  # says "none" to everything
-    assert report.passed_postings < 10
+    assert report.passed_postings < len(PERFECT)
     assert any("wrong degree" in line for line in lines)
 
 
@@ -339,19 +345,28 @@ def test_prompt_contains_resume_and_only_filled_facts(tmp_path):
     [
         ("CompTIA A+ certification", True),
         ("Georgia Life and Health insurance license", True),
+        ("Valid driver's license", True),
+        ("Forklift certification", True),
+        ("CDL Class A", True),
         ("3+ years of retail management experience", True),
-        ("Salesforce", True),
-        ("Clear communication and patience", False),  # a trait, not a qualification
-        ("outgoing, motivated people who love fitness", False),
-        ("door-to-door sales experience", False),  # no license, years or named product
-        ("Comfortable using Windows", False),  # Windows is on the resume
+        ("2 years of help desk experience", True),
+        ("Two years as a pharmacy technician", True),
+        ("6 months experience using a computer, including inputting, accessing, modifying, or outputting information", False),
+        ("6 months experience using common retail technology, such as smart phones and tablets", False),
+        ("2 years of customer service experience", False),
+        ("1 year of work experience", False),
+        ("Able to lift 50 pounds", False),
+        ("Clear communication and patience", False),
+        ("Comfortable using Windows", False),
+        ("Salesforce", False),  # software without a certification doesn't count
+        ("door-to-door sales experience", False),  # no number of years
         ("Bachelor's degree in IT", False),  # degrees belong to the degree field
     ],
 )
 def test_requirement_counts(requirement, counts):
     from indeed_sucks.ai import requirement_counts
 
-    assert requirement_counts(requirement, FAKE_RESUME) is counts
+    assert requirement_counts(requirement) is counts
 
 
 def test_soft_skill_missing_requirement_ignored():
@@ -359,7 +374,7 @@ def test_soft_skill_missing_requirement_ignored():
     f, summary = interpret(answer(missing_requirements=[
         {"requirement": "Clear communication and patience", "quote": "Clear communication and patience"},
         {"requirement": "Comfortable using Windows", "quote": "Comfortable using Windows"},
-    ]), "Tech", desc, FAKE_RESUME)  # fmt: skip
+    ]), "Tech", desc)  # fmt: skip
     assert statuses(f) == ["keep"] and "missing: none" in summary
 
 
@@ -367,3 +382,9 @@ def test_keyword_and_model_disagree_on_commission():
     desc = "Pay is performance-based, so your earnings are up to you."
     f, _ = interpret(answer(hidden_commission=False), "Specialist", desc)
     assert "AI and keyword check disagree: commission" in texts(f)
+
+
+def test_lowes_computer_lines_are_not_flagged():
+    posting = next(p for p in load_postings() if p["id"] == "general_computer_experience")
+    f, summary = interpret(PERFECT["general_computer_experience"], posting["title"], posting["description"])
+    assert statuses(f) == ["keep"] and "missing: none" in summary

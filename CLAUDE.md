@@ -41,8 +41,11 @@ resume → draft answers from facts file → Bryan reviews and submits → track
      requests") gets one wait of `backoff_seconds` (60) and one more try, once per site
      per run; a second 429 skips the site. A 403/429 on a LinkedIn job page also skips
      LinkedIn. Never add more retries, shorter waits, or anything that hides who we are.
-   - **Sites:** Indeed and LinkedIn. LinkedIn job pages are loaded one at a time with
-     `detail_pause_seconds` (10) between them; at 3 seconds LinkedIn answered 429.
+   - **Sites:** Indeed only.
+   - **LinkedIn is off** (supported in code, commented out in settings). It answered
+     429 to the first search of a full run on 2026-11-28 (before any job page loaded)
+     and again after the back-off. Don't re-enable it or
+     work around it; ask Bryan first.
    - **Google is off** (supported in code, commented out in settings). Google Search
      answers scripts with a "turn on JavaScript" page; getting past it would mean a
      real browser engine defeating Google's bot check, which these rules rule out.
@@ -98,12 +101,17 @@ Runs after the rule checks, only on jobs they didn't drop, with a local Ollama m
   - hidden_commission → borderline "possible commission (quote)".
   - sales_primary with fixed pay and no commission → kept (the pay rules already ran).
   - retail_store jobs that mention sales goals or targets → kept.
-  - missing_requirements → borderline "requires X (quote)". Code-side guard
-    (`requirement_counts`): only licenses, certifications, years/months of experience,
-    or named products count; degrees are left to the degree field; a named product
-    that's on the resume isn't missing; anything quoted as preferred / a plus is
-    ignored. Known weakness: years/months requirements can't be checked against the
-    resume in code, so the model's word is taken (borderline, never dropped).
+  - missing_requirements → borderline "requires X (quote)". Only three kinds count:
+    a license, a certification, or a stated number of years/months of experience in
+    a specific named field or role. General skills never count, even with a number
+    on them (computer use, technology/phones, communication, customer service,
+    lifting, typing, teamwork), and neither does software without a certification.
+    Degrees and enrollment are left to their own fields so they aren't reported
+    twice. Anything quoted as preferred / a plus is ignored. The prompt says this and
+    the code enforces it (`requirement_counts`). Known weakness: whether the resume
+    covers N years in a field is the model's call (borderline, never dropped). The
+    `general_computer_experience` fixture is a real false alarm ("6 Months Experience
+    using a computer", Lowe's) that must stay unflagged.
 - **Caching:** the model's raw answer is stored per job in `ai_screens` under
   `ai.cache_key` (model + `PROMPT_VERSION` + prompt + resume + facts). Nothing is asked
   twice; changing any of those re-asks. Findings are recomputed from the cached answer

@@ -135,7 +135,7 @@ def ai_screen(
             run.asked += 1
             run.seconds.append(seconds)
             db.put_ai(conn, row["id"], key, settings.ai_model, answer, seconds)
-        ai_findings, summary = ai.interpret(answer, row["title"], row["description"], resume, settings.hard_drop_degree)
+        ai_findings, summary = ai.interpret(answer, row["title"], row["description"], settings.hard_drop_degree)
         status, reason = combine([*rule_findings, *ai_findings])
         db.save_final(conn, row["id"], status, reason, "done", key, summary)
         conn.commit()

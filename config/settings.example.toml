@@ -56,7 +56,11 @@ search_terms = [
     "warehouse associate",
 ]
 
-# Job boards to search.
+# Job boards to search. Indeed is the only one left.
+# - LinkedIn is off: it answered 429 ("too many requests") to the very first
+#   search of a full run on 2026-11-28 (before any job page loaded), and again
+#   after the 60-second back-off. Getting past that would take proxies or other
+#   anti-bot workarounds (see CLAUDE.md).
 # - Google is off: Google Search now shows a "turn on JavaScript" page instead of
 #   results unless it's driven by a real browser, and getting past that would be
 #   an anti-bot workaround. JobSpy gets no jobs from it.
@@ -65,7 +69,7 @@ search_terms = [
 #   fetch refuses them.
 sites = [
     "indeed",
-    "linkedin",
+    # "linkedin",
     # "google",
     # "glassdoor",
     # "zip_recruiter",
