@@ -18,11 +18,13 @@ There was a second problem too. An AI answering screening questions with nobody 
 
 To be honest about it: the fetch step still reads public listing pages, and job boards' terms generally discourage that too. The difference is that it never logs in, so there's no account at stake, and I keep the runs small: a handful of searches, a couple of times a day at most, no tricks to get around blocking.
 
-That last part cost me two job boards. The library I use, JobSpy, can only reach Glassdoor and ZipRecruiter by making its requests look like they come from a real Chrome or Safari browser, at the network level. That's a way of getting past bot detection, so I left those two out. The boards I do use (Indeed, LinkedIn, Google) still get JobSpy's standard browser-style User-Agent header. It's one fixed value, not rotated or randomized, and if a site blocks a run, the tool stops asking that site until next time.
+That last part cost me three job boards. The library I use, JobSpy, can only reach Glassdoor and ZipRecruiter by making its requests look like they come from a real Chrome or Safari browser, at the network level. That's a way of getting past bot detection, so I left those two out. Google Jobs is out too: Google now shows a "turn on JavaScript" page to anything that isn't a real browser, and getting around that is the same kind of trick.
+
+The two boards I do use, Indeed and LinkedIn, still get JobSpy's standard browser-style User-Agent header. It's one fixed value, not rotated or randomized. The tool waits between every request (10 seconds between LinkedIn job pages, because it complained at 3). If a site says "too many requests", it waits a minute and tries once more. If it says no again, the tool leaves that site alone until the next run.
 
 ## What it does now
 
-1. **Fetch** listings from the last 3 days on Indeed, LinkedIn and Google, and merge the ones posted on more than one site.
+1. **Fetch** listings from the last 3 days on Indeed and LinkedIn, and merge the ones posted on both.
 2. **Drive-time filter**: keep jobs within a 55-minute drive of Blue Ridge, GA. Remote jobs are kept.
 3. **Screen pay, requirements and categories**: drop commission and open-ended pay, jobs that need a degree, and the sales jobs I don't want (rules below).
 4. **Rank** what's left against my resume.
@@ -38,7 +40,8 @@ Every job that gets filtered is marked **keep**, **borderline**, or **dropped**,
 
 **Pay.** I want fixed, predictable pay. In my experience, when a posting is vague or gives a huge range, it's almost always commission. So:
 
-- If the posting mentions commission anywhere (commission, OTE, "uncapped", "unlimited earning potential", "earn up to", 1099, base plus commission), it's dropped, no matter what the pay says. "$18/hr plus uncapped commission" is out. The keyword list is in my settings so I can add to it.
+- If the posting mentions commission anywhere (commission, OTE, "uncapped", "unlimited earning potential", "earn up to", base plus commission), it's dropped, no matter what the pay says. "$18/hr plus uncapped commission" is out. The keyword list is in my settings so I can add to it.
+- 1099 (contractor) jobs go to borderline instead. That usually shows up as an employment-type line like "W-2, 1099, C2C", which isn't commission, but I want to look at those myself.
 - A single rate passes: "$18/hr" or "$52,000/yr".
 - A narrow hourly range passes, as long as the top is no more than 30% above the bottom. "$16 - $18/hr" passes and "$18 - $40/hr" doesn't.
 - Open-ended pay is dropped: "From $18/hr", "$18+", "Up to $100,000/yr".
@@ -71,6 +74,7 @@ indeed-sucks fetch --term "help desk"  # search just one term (repeatable)
 indeed-sucks list                      # today's jobs: drive time, pay, status and why
 indeed-sucks list --status keep        # just the ones worth a look
 indeed-sucks screen --again            # re-run the filters on today's jobs after changing a rule
+indeed-sucks drive "Ellijay, GA"       # drive time and miles from home, to check against Google Maps
 ```
 
 `fetch` refuses to run more than twice a day.

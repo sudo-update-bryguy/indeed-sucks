@@ -31,12 +31,20 @@ resume → draft answers from facts file → Bryan reviews and submits → track
    bypass the hook with `--no-verify`. Test fixtures use made-up data.
 5. **Keep fetching gentle.** Small batches, at most a couple of runs per day
    (`max_runs_per_day` is enforced), polite delays between requests. No proxies,
-   rotating user agents, CAPTCHA solving, or any other anti-bot workaround. If a board
-   blocks us (403/429), skip it for the rest of the run; never retry around it.
-   - **Sites:** Indeed, LinkedIn and Google only. Glassdoor and ZipRecruiter are
-     refused in `fetch.py` because JobSpy fakes a browser TLS fingerprint
-     (curl_cffi impersonation) to reach them. Don't re-enable them, and don't add
-     other sites or libraries that rely on fingerprint faking.
+   rotating user agents, CAPTCHA solving, headless-browser tricks, or any other
+   anti-bot workaround.
+   - **Blocks:** a 403 skips that site for the rest of the run. A 429 ("too many
+     requests") gets one wait of `backoff_seconds` (60) and one more try, once per site
+     per run; a second 429 skips the site. A 403/429 on a LinkedIn job page also skips
+     LinkedIn. Never add more retries, shorter waits, or anything that hides who we are.
+   - **Sites:** Indeed and LinkedIn. LinkedIn job pages are loaded one at a time with
+     `detail_pause_seconds` (10) between them; at 3 seconds LinkedIn answered 429.
+   - **Google is off** (supported in code, commented out in settings). Google Search
+     answers scripts with a "turn on JavaScript" page; getting past it would mean a
+     real browser engine defeating Google's bot check, which these rules rule out.
+   - **Glassdoor and ZipRecruiter are refused** in `fetch.py` because JobSpy fakes a
+     browser TLS fingerprint (curl_cffi impersonation) to reach them. Don't re-enable
+     them, and don't add other sites or libraries that rely on fingerprint faking.
    - JobSpy's fixed, browser-style User-Agents are left as shipped (Bryan's decision,
      2026-11-28). That's not license to add rotation or spoofing.
    - Map lookups (Nominatim, OSRM) send an honest `indeed-sucks/<version>` User-Agent
@@ -77,8 +85,11 @@ commission.
 
 1. **Commission language first, for every job.** Any `commission_keywords` entry in the
    title or description drops the job: "commission language", whatever the pay fields
-   say. Negations ("no commission", "non-commissioned", "not 1099") and
+   say. Negations ("no commission", "non-commissioned") and
    `commission_ignore_phrases` ("The Joint Commission") don't count.
+   **1099 is not commission:** `contractor_keywords` ("1099") → `borderline`, reason
+   "1099 contractor". It's usually an employment-type line like "W-2, 1099, C2C".
+   "not 1099" doesn't count.
 2. **Single fixed rate** (min == max): hourly or salary → passes.
 3. **Narrow hourly range** (max no more than `max_hourly_range_percent`, 30%, above the
    min) → passes. **Wider hourly range** → dropped: "wide hourly range".
@@ -87,6 +98,8 @@ commission.
 5. **Salary (or any non-hourly) range** → dropped: "pay range".
 6. **No pay listed** → passes, tagged `no pay listed` so a later AI step can check the
    description for hidden commission wording.
+7. **No description at all** (e.g. a LinkedIn job page that didn't load) → `borderline`:
+   none of the text rules could run.
 
 Where pay comes from:
 
@@ -109,6 +122,10 @@ Where pay comes from:
 - Remote jobs skip the check and are kept when `include_remote = true`.
 - No usable city + state, town not found, or lookup failed → `borderline`, with a
   reason starting "check location". Network failures are never cached.
+- A geocode only counts if the result *is* the town: right state, same name, not a
+  county. ("Jasper, GA" once matched Jasper County, 150 miles away.)
+- `indeed-sucks drive "Ellijay, GA" ...` prints cached drive times and miles for
+  spot-checking against Google Maps.
 
 ## Project layout
 

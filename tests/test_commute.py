@@ -11,16 +11,25 @@ PLACES = {
     "Atlanta, Georgia": (33.75, -84.39, "Atlanta, Fulton County, Georgia, United States"),
     "Springfield, Georgia": (39.80, -89.64, "Springfield, Sangamon County, Illinois, United States"),
 }
-MINUTES = {(34.69, -84.48): 34.2, (33.75, -84.39): 112.0}
+# Nominatim's real answer for "Jasper, Georgia": the county comes first.
+JASPER = [
+    {"lat": "33.33", "lon": "-83.69", "display_name": "Jasper County, Georgia, United States", "addresstype": "county"},
+    {"lat": "34.47", "lon": "-84.43", "display_name": "Jasper, Pickens County, Georgia, United States", "addresstype": "town"},
+]
+MINUTES = {(34.69, -84.48): 34.2, (33.75, -84.39): 112.0, (34.47, -84.43): 41.0, (33.33, -83.69): 191.0}
+MILES = {(34.69, -84.48): 22.0, (33.75, -84.39): 90.0, (34.47, -84.43): 31.0, (33.33, -83.69): 157.0}
 
 
 def handler(url, params):
     if "nominatim" in url:
+        if params["q"] == "Jasper, Georgia":
+            return FakeResponse(JASPER)
         hit = PLACES.get(params["q"])
         return FakeResponse([{"lat": str(hit[0]), "lon": str(hit[1]), "display_name": hit[2]}] if hit else [])
     dest = url.split(";")[1]
     lon, lat = (float(x) for x in dest.split(","))
-    return FakeResponse({"code": "Ok", "routes": [{"duration": MINUTES[(lat, lon)] * 60}]})
+    return FakeResponse({"code": "Ok", "routes": [{"duration": MINUTES[(lat, lon)] * 60,
+                                                   "distance": MILES[(lat, lon)] * 1609.344}]})
 
 
 @pytest.fixture
@@ -127,3 +136,39 @@ def test_format_minutes():
     assert format_minutes(34.4) == "34m"
     assert format_minutes(72) == "1h12m"
     assert format_minutes(55) == "55m"
+
+
+def test_route_gives_miles_and_caches_them(setup):
+    commute, session, _ = setup
+    minutes, miles, problem = commute.route_to("Ellijay", "GA")
+    assert (round(minutes, 1), round(miles, 1), problem) == (34.2, 22.0, None)
+    calls = len(session.calls)
+    assert commute.route_to("Ellijay", "GA")[1] == pytest.approx(22.0)
+    assert len(session.calls) == calls
+
+
+def test_old_cache_rows_without_miles_get_looked_up_again(setup):
+    commute, session, _ = setup
+    db.put_drive(commute.conn, "Blue Ridge, GA", "Ellijay, GA", 34.2)  # made before miles existed
+    _, miles, _ = commute.route_to("Ellijay", "GA")
+    assert miles == pytest.approx(22.0)
+
+
+def test_old_database_gains_miles_column(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE drive_times (origin TEXT, place TEXT, minutes REAL, looked_up_at TEXT, PRIMARY KEY (origin, place))")
+    old.commit()
+    old.close()
+    conn = db.connect(path)
+    assert "miles" in {r["name"] for r in conn.execute("PRAGMA table_info(drive_times)")}
+
+
+def test_county_with_town_name_is_skipped(setup):
+    commute, _, _ = setup
+    minutes, miles, _ = commute.route_to("Jasper", "GA")
+    assert minutes == pytest.approx(41.0)  # the town of Jasper, not Jasper County
+    row = db.get_place(commute.conn, "Jasper, GA")
+    assert row["display_name"].startswith("Jasper, Pickens County")

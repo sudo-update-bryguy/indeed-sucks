@@ -21,6 +21,8 @@ from indeed_sucks.normalize import Job, parse_location
 
 log = logging.getLogger(__name__)
 
+# Google is supported in code but off in settings: Google Search now answers
+# scripts with a "turn on JavaScript" page, so JobSpy gets nothing.
 SUPPORTED_SITES = {"indeed", "linkedin", "google"}
 # JobSpy reaches these by faking a browser's TLS fingerprint (curl_cffi
 # impersonation). That's an anti-bot workaround, which CLAUDE.md forbids.
@@ -57,6 +59,21 @@ def label_indeed_estimates() -> None:
 
     process_job._labels_estimates = True
     scraper._process_job = process_job
+
+
+def pace_linkedin_details(seconds: float, sleep: Callable[[float], None] = time.sleep) -> None:
+    """JobSpy loads every LinkedIn job page back to back (25 requests in a few
+    seconds). Pause before each one instead."""
+    from jobspy.linkedin import LinkedIn
+
+    original = getattr(LinkedIn._fetch_details, "_original", LinkedIn._fetch_details)
+
+    def fetch_details(self, job_id):
+        sleep(seconds)
+        return original(self, job_id)
+
+    fetch_details._original = original
+    LinkedIn._fetch_details = fetch_details
 
 
 def _value(x: object) -> object:
@@ -135,39 +152,55 @@ def fetch_jobs(
         from jobspy import scrape_jobs as scrape
 
         label_indeed_estimates()
+        pace_linkedin_details(settings.detail_pause_seconds)
         logging.getLogger("jobspy").setLevel(logging.CRITICAL)  # we report errors ourselves
 
     today = today or date.today()
     oldest = today - timedelta(days=math.ceil(settings.hours_old / 24))
     report = FetchReport()
     skipped: set[str] = set()
+    backed_off: set[str] = set()  # one 429 back-off per site per run
+
+    def search(site: str, term: str) -> tuple[pd.DataFrame | None, list[str]]:
+        if report.searches:
+            sleep(settings.pause_seconds)
+        report.searches += 1
+        log.info("searching %s for '%s'", site, term)
+        try:
+            df = scrape(
+                site_name=[site],
+                search_term=term,
+                location=settings.home,
+                distance=settings.search_radius_miles,
+                hours_old=settings.hours_old,
+                results_wanted=settings.results_per_site,
+                country_indeed="usa",
+                fetch_description=True,
+                description_format="markdown",
+                verbose=None,
+            )
+        except Exception as e:  # one bad site shouldn't end the run
+            return None, [f"{type(e).__name__}: {e}"]
+        return df, [str(m) for m in (df.attrs.get("errors") or {}).values()]
 
     for term in terms:
         for site in settings.sites:
             if site in skipped:
                 continue
-            if report.searches:
-                sleep(settings.pause_seconds)
-            report.searches += 1
-            log.info("searching %s for '%s'", site, term)
-            try:
-                df = scrape(
-                    site_name=[site],
-                    search_term=term,
-                    location=settings.home,
-                    distance=settings.search_radius_miles,
-                    hours_old=settings.hours_old,
-                    results_wanted=settings.results_per_site,
-                    country_indeed="usa",
-                    fetch_description=True,
-                    description_format="markdown",
-                    verbose=None,
-                )
-            except Exception as e:  # one bad site shouldn't end the run
-                _problem(report, skipped, site, term, f"{type(e).__name__}: {e}")
+            df, errors = search(site, term)
+            if site not in backed_off and any(_rate_limited(m) for m in errors):
+                # 429 means "slow down": wait, then ask once more.
+                backed_off.add(site)
+                note = f"{site} ('{term}'): {errors[0]} -> waiting {settings.backoff_seconds:g}s, then trying once more"
+                log.warning(note)
+                report.problems.append(note)
+                sleep(settings.backoff_seconds)
+                df, errors = search(site, term)
+            for message in errors:
+                _problem(report, skipped, site, term, message)
+            if df is None:
                 continue
-            for message in (df.attrs.get("errors") or {}).values():
-                _problem(report, skipped, site, term, str(message))
+            _page_warnings(report, skipped, site, term, df.attrs.get("warnings") or {})
             for row in df.to_dict("records"):
                 job = normalize_row(row, site)
                 if job is None:
@@ -177,6 +210,26 @@ def fetch_jobs(
                     continue
                 report.jobs.append(job)
     return report
+
+
+def _rate_limited(message: str) -> bool:
+    message = message.lower()
+    return "status code 429" in message or "too many requests" in message
+
+
+def _page_warnings(report: FetchReport, skipped: set[str], site: str, term: str, warnings: dict) -> None:
+    """LinkedIn loads each job's page separately; failures there come back as
+    warnings, not errors. Summarize them, and treat a 403/429 as a block."""
+    messages = [str(m) for ms in warnings.values() for m in ms]
+    failed = [m for m in messages if m.startswith("job ")]
+    if failed:
+        text = f"{site} ('{term}'): {len(failed)} job page(s) didn't load, so those jobs have no description"
+        blocked = [m for m in failed if any(marker in m.lower() for marker in BLOCKED_MARKERS)]
+        if blocked:
+            skipped.add(site)
+            text += f" ({blocked[0]}) -> skipping this site for the rest of the run"
+        log.warning(text)
+        report.problems.append(text)
 
 
 def _problem(report: FetchReport, skipped: set[str], site: str, term: str, message: str) -> None:

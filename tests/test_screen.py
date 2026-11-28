@@ -53,3 +53,9 @@ def test_location_missing_goes_borderline(settings):
     v = screen_job(job_row(is_remote=False, city=None, state="GA"), settings, commute=None)
     assert v.status == "borderline"
     assert "check location" in v.reason
+
+
+def test_missing_description_goes_borderline(settings):
+    v = screen_job(job_row(description=None), settings, None)
+    assert v.status == "borderline"
+    assert "no description to check" in v.reason

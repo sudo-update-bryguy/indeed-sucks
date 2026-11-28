@@ -32,13 +32,17 @@ search_terms = [
     "order fulfillment",
 ]
 
-# Job boards to search. Glassdoor and ZipRecruiter are left out on purpose:
-# JobSpy fakes a browser's network fingerprint to reach them, which is an
-# anti-bot workaround (see CLAUDE.md). fetch refuses them.
+# Job boards to search.
+# - Google is off: Google Search now shows a "turn on JavaScript" page instead of
+#   results unless it's driven by a real browser, and getting past that would be
+#   an anti-bot workaround. JobSpy gets no jobs from it.
+# - Glassdoor and ZipRecruiter are off: JobSpy fakes a browser's network
+#   fingerprint to reach them, which is an anti-bot workaround (see CLAUDE.md).
+#   fetch refuses them.
 sites = [
     "indeed",
     "linkedin",
-    "google",
+    # "google",
     # "glassdoor",
     # "zip_recruiter",
 ]
@@ -54,6 +58,14 @@ results_per_site = 25
 
 # Seconds to wait between searches.
 pause_seconds = 5
+
+# Seconds to wait before loading each LinkedIn job page (for its description).
+# JobSpy would otherwise load all of them back to back.
+detail_pause_seconds = 10
+
+# When a site answers 429 ("too many requests"), wait this long and try that
+# search once more. A second 429 in the same run skips the site until next run.
+backoff_seconds = 60
 
 # Refuse to fetch more than this many times per calendar day.
 max_runs_per_day = 2
@@ -82,9 +94,12 @@ commission_keywords = [
     "uncapped",
     "unlimited earning potential",
     "earn up to",
-    "1099",
     "base plus commission",
 ]
+
+# Contractor (not employee) pay. These go to borderline: "1099 contractor".
+# Usually an employment-type line like "W-2, 1099, C2C", not commission.
+contractor_keywords = ["1099"]
 
 # Phrases that contain a keyword above but aren't about pay. A keyword that is
 # part of one of these doesn't count. "no commission" / "non-commissioned"

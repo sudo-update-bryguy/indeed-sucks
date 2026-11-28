@@ -2,6 +2,7 @@
 
 Order of checks for every job:
 1. Commission language anywhere in the title or description -> dropped.
+   1099 / contractor wording -> borderline ("1099 contractor").
 2. Work out the pay to judge: the listing's pay fields, checked against any pay
    written in the description. Board-made estimates count as "no pay listed".
 3. Judge the shape of that pay (fixed / narrow hourly / wide / open-ended / range).
@@ -253,6 +254,7 @@ def check_pay(
     *,
     commission_keywords: list[str],
     commission_ignore_phrases: list[str] = (),
+    contractor_keywords: list[str] = ("1099",),
     max_hourly_range_percent: float = 30,
 ) -> PayResult:
     findings: list[Finding] = []
@@ -263,6 +265,9 @@ def check_pay(
     )
     if hits:
         findings.append(Finding(DROPPED, "commission language (" + ", ".join(f"'{h}'" for h in hits) + ")"))
+    if find_commission_language(f"{title}\n{description or ''}", contractor_keywords):
+        # Usually an employment-type line ("W-2, 1099, C2C"), not commission.
+        findings.append(Finding(BORDERLINE, "1099 contractor"))
 
     estimated = pay_source == "estimated"
     listed = None if estimated else listing_pay(pay_min, pay_max, pay_interval, pay_source)

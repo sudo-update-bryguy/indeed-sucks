@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS drive_times (
     origin       TEXT NOT NULL,
     place        TEXT NOT NULL,
     minutes      REAL,
+    miles        REAL,
     looked_up_at TEXT NOT NULL,
     PRIMARY KEY (origin, place)
 );
@@ -88,7 +89,16 @@ def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring databases made by older versions up to date."""
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(drive_times)")}
+    if "miles" not in columns:
+        conn.execute("ALTER TABLE drive_times ADD COLUMN miles REAL")
+        conn.commit()
 
 
 def _row_to_job(row: sqlite3.Row) -> Job:
@@ -258,9 +268,11 @@ def get_drive(conn: sqlite3.Connection, origin: str, place: str) -> sqlite3.Row 
     ).fetchone()
 
 
-def put_drive(conn: sqlite3.Connection, origin: str, place: str, minutes: float | None) -> None:
+def put_drive(
+    conn: sqlite3.Connection, origin: str, place: str, minutes: float | None, miles: float | None = None
+) -> None:
     conn.execute(
-        "INSERT OR REPLACE INTO drive_times (origin, place, minutes, looked_up_at) VALUES (?, ?, ?, ?)",
-        (origin, place, minutes, now()),
+        "INSERT OR REPLACE INTO drive_times (origin, place, minutes, miles, looked_up_at) VALUES (?, ?, ?, ?, ?)",
+        (origin, place, minutes, miles, now()),
     )
     conn.commit()

@@ -9,7 +9,7 @@ from indeed_sucks.pay import (
 
 KEYWORDS = [
     "commission", "commission-only", "OTE", "on-target earnings", "uncapped",
-    "unlimited earning potential", "earn up to", "1099", "base plus commission",
+    "unlimited earning potential", "earn up to", "base plus commission",
 ]  # fmt: skip
 
 
@@ -111,15 +111,12 @@ def test_hourly_range_limit_is_inclusive_and_configurable():
         ("on target earnings", ["on-target earnings"]),
         ("Unlimited earning potential!", ["unlimited earning potential"]),
         ("you could earn up to $900 a week", ["earn up to"]),
-        ("paid as a 1099 contractor", ["1099"]),
         ("commissions paid monthly", ["commission"]),
         ("commission-only role", ["commission-only"]),
         # Not commission language:
         ("This is a non-commissioned position. No commission.", []),
-        ("W-2 employee, not 1099", []),
         ("Accredited by The Joint Commission", []),
         ("Remote role; note the hours", []),  # 'ote' inside words doesn't count
-        ("Call 1-800-555-1099x", []),
     ],
 )
 def test_commission_language(phrase, found):
@@ -199,3 +196,22 @@ def test_agreeing_listing_and_description_both_fine():
     # ALDI-style: listing $17.50 - $19.50 (narrow), description "Starting Wage: $17.50 per hour".
     result = run("Starting Wage: $17.50 per hour", 17.5, 19.5, "hourly", "listing")
     assert status(result) == "keep"
+
+
+def test_1099_is_borderline_contractor_not_commission():
+    result = run("Employment Type: W-2, 1099, C2C. Bill Rate: $77/hour", 77, 77, "hourly", "listing")
+    assert status(result) == "borderline"
+    assert "1099 contractor" in text(result)
+    assert "commission language" not in text(result)
+
+
+@pytest.mark.parametrize("phrase", ["W-2 employee, not 1099", "Call 1-800-555-1099x", "No pay info."])
+def test_no_1099_flag(phrase):
+    assert "1099 contractor" not in text(run(phrase))
+
+
+def test_1099_and_commission_both_listed():
+    result = run("1099 role with uncapped commission.")
+    assert status(result) == "dropped"
+    assert "commission language ('commission', 'uncapped')" in text(result)
+    assert "1099 contractor" in text(result)

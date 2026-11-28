@@ -23,16 +23,19 @@ class Settings:
     max_drive_minutes: int = 55
     include_remote: bool = True
     search_terms: list[str] = field(default_factory=list)
-    sites: list[str] = field(default_factory=lambda: ["indeed", "linkedin", "google"])
+    sites: list[str] = field(default_factory=lambda: ["indeed", "linkedin"])
     search_radius_miles: int = 60
     hours_old: int = 72
     results_per_site: int = 25
     pause_seconds: float = 5
+    detail_pause_seconds: float = 10
+    backoff_seconds: float = 60
     max_runs_per_day: int = 2
     contact_url: str = ""
     hard_drop_degree: bool = True
     commission_keywords: list[str] = field(default_factory=list)
     commission_ignore_phrases: list[str] = field(default_factory=list)
+    contractor_keywords: list[str] = field(default_factory=lambda: ["1099"])
     max_hourly_range_percent: float = 30
     always_drop_title_keywords: list[str] = field(default_factory=list)
     borderline_description_keywords: list[str] = field(default_factory=list)

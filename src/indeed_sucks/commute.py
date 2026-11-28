@@ -11,6 +11,7 @@ Network failures are not cached; the job stays borderline and can be re-screened
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -22,6 +23,11 @@ from indeed_sucks.normalize import US_STATES, parse_location
 from indeed_sucks.verdict import BORDERLINE, DROPPED, KEEP, Finding
 
 STATE_NAMES = {code: name.title() for name, code in US_STATES.items()}
+NOT_TOWNS = {"county", "state", "country", "region"}
+
+
+def _plain(name: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", name.lower().replace("saint ", "st ")).split())
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 OSRM_URL = "https://router.project-osrm.org/route/v1/driving/{a_lon},{a_lat};{b_lon},{b_lat}"
@@ -88,25 +94,33 @@ class OsmClient:
                 "countrycodes": "us",
                 "featureType": "settlement",
                 "format": "jsonv2",
-                "limit": 1,
+                "limit": 5,
             },
         )
-        if not results:
-            return None
-        top = results[0]
-        name = top.get("display_name", "")
-        if state_name.lower() not in name.lower():
-            return None  # matched a same-named town in another state
-        return float(top["lat"]), float(top["lon"]), name
+        # Take the first result that IS the town: in the right state, named
+        # exactly the town, and not a county ("Jasper, GA" must not become
+        # Jasper County, 150 miles south of Pickens County's Jasper).
+        for hit in results or []:
+            name = hit.get("display_name", "")
+            first = name.split(",")[0]
+            if (
+                state_name.lower() in name.lower()
+                and _plain(first) == _plain(city)
+                and hit.get("addresstype") not in NOT_TOWNS
+            ):
+                return float(hit["lat"]), float(hit["lon"]), name
+        return None
 
-    def drive_minutes(self, a: tuple[float, float], b: tuple[float, float]) -> float | None:
+    def route(self, a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float] | None:
+        """(minutes, miles) by car from a to b, or None if there's no route."""
         url = OSRM_URL.format(a_lat=a[0], a_lon=a[1], b_lat=b[0], b_lon=b[1])
         data = self._get("osrm", url, {"overview": "false"})
         if data.get("code") == "NoRoute" or not data.get("routes"):
             return None
         if data.get("code") != "Ok":
             raise LookupFailed(f"osrm: {data.get('code')}")
-        return data["routes"][0]["duration"] / 60
+        top = data["routes"][0]
+        return top["duration"] / 60, top["distance"] / 1609.344
 
 
 class Commute:
@@ -125,24 +139,32 @@ class Commute:
             row = db.get_place(self.conn, place)
         return None if row["lat"] is None else (row["lat"], row["lon"])
 
-    def minutes_to(self, city: str, state: str) -> tuple[float | None, str | None]:
-        """(minutes, None) on success, else (None, why)."""
+    def route_to(self, city: str, state: str) -> tuple[float | None, float | None, str | None]:
+        """(minutes, miles, None) on success, else (None, None, why)."""
         place = f"{city}, {state}"
         cached = db.get_drive(self.conn, self.home, place)
-        if cached is not None:
+        if cached is not None and (cached["minutes"] is None or cached["miles"] is not None):
             if cached["minutes"] is None:
-                return None, "no driving route found"
-            return cached["minutes"], None
+                return None, None, "no driving route found"
+            return cached["minutes"], cached["miles"], None
         home_city, home_state = parse_location(self.home)
         home = self._coords(home_city or "", home_state or "")
         if home is None:
             raise LookupFailed(f"couldn't find home ({self.home}) on the map")
         dest = self._coords(city, state)
         if dest is None:
-            return None, f"couldn't find '{place}' on the map"
-        minutes = self.client.drive_minutes(home, dest)
-        db.put_drive(self.conn, self.home, place, minutes)
-        return (minutes, None) if minutes is not None else (None, "no driving route found")
+            return None, None, f"couldn't find '{place}' on the map"
+        hit = self.client.route(home, dest)
+        minutes, miles = hit if hit else (None, None)
+        db.put_drive(self.conn, self.home, place, minutes, miles)
+        if minutes is None:
+            return None, None, "no driving route found"
+        return minutes, miles, None
+
+    def minutes_to(self, city: str, state: str) -> tuple[float | None, str | None]:
+        """(minutes, None) on success, else (None, why)."""
+        minutes, _, problem = self.route_to(city, state)
+        return minutes, problem
 
 
 def check_commute(

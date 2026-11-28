@@ -9,9 +9,10 @@ from collections import Counter
 from datetime import date
 
 from indeed_sucks import __version__, db
-from indeed_sucks.commute import Commute, OsmClient, format_minutes
+from indeed_sucks.commute import Commute, LookupFailed, OsmClient, format_minutes
 from indeed_sucks.config import DB_PATH, SettingsError, load_settings
 from indeed_sucks.fetch import FetchError, fetch_jobs
+from indeed_sucks.normalize import parse_location
 from indeed_sucks.screen import screen_unscreened
 from indeed_sucks.verdict import BORDERLINE, DROPPED, KEEP
 
@@ -74,6 +75,30 @@ def cmd_screen(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_drive(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    conn = db.connect(DB_PATH)
+    commute = _commute(conn, settings)
+    print(f"One-way drive from {settings.home} (OpenStreetMap routing, no traffic, to the town center):")
+    for town in args.towns:
+        city, state = parse_location(town)
+        if not city or not state:
+            print(f"  {town:<22} use 'City, ST'")
+            continue
+        try:
+            minutes, miles, problem = commute.route_to(city, state)
+        except LookupFailed as e:
+            print(f"  {town:<22} lookup failed: {e}")
+            continue
+        if minutes is None:
+            print(f"  {town:<22} {problem}")
+            continue
+        verdict = "over" if minutes > settings.max_drive_minutes else "within"
+        print(f"  {city + ', ' + state:<22} {format_minutes(minutes):>6}  {miles:5.1f} mi   "
+              f"({verdict} {settings.max_drive_minutes}m)")  # fmt: skip
+    return 0
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     conn = db.connect(DB_PATH)
     if args.all:
@@ -131,6 +156,10 @@ def main(argv: list[str] | None = None) -> int:
     p_screen = sub.add_parser("screen", help="screen stored jobs that haven't been screened")
     p_screen.add_argument("--again", action="store_true", help="re-screen today's jobs too")
     p_screen.set_defaults(func=cmd_screen)
+
+    p_drive = sub.add_parser("drive", help="show drive time and miles from home to towns")
+    p_drive.add_argument("towns", nargs="+", metavar="'City, ST'")
+    p_drive.set_defaults(func=cmd_drive)
 
     p_list = sub.add_parser("list", help="show today's jobs with drive time, pay, status and reason")
     p_list.add_argument("--status", choices=STATUS_ORDER)

@@ -60,9 +60,12 @@ def screen_job(row: sqlite3.Row | dict, settings: Settings, commute: Commute | N
         row["pay_source"],
         commission_keywords=settings.commission_keywords,
         commission_ignore_phrases=settings.commission_ignore_phrases,
+        contractor_keywords=settings.contractor_keywords,
         max_hourly_range_percent=settings.max_hourly_range_percent,
     )
     findings = [commute_finding, *check_job_type(row["title"], row["description"], settings), *pay.findings]
+    if not (row["description"] or "").strip():
+        findings.append(Finding(BORDERLINE, "no description to check (the listing page didn't load)"))
     status, reason = combine(findings)
     return Verdict(status, reason, pay.tags, minutes, pay.display)
 

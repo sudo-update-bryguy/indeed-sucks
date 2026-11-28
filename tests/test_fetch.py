@@ -35,7 +35,7 @@ def test_google_remote_flag_not_taken_from_description():
     assert normalize_row(row(title="Help Desk (Remote)"), "google").is_remote is True
 
 
-def test_errors_logged_and_blocked_site_skipped(settings):
+def test_errors_logged_and_rate_limited_site_backed_off_then_skipped(settings):
     settings.sites = ["indeed", "linkedin"]
     calls, sleeps = [], []
 
@@ -49,12 +49,68 @@ def test_errors_logged_and_blocked_site_skipped(settings):
         return frame([row(id=f"in-{kw['search_term']}", job_url=f"https://e.com/{kw['search_term']}")])
 
     report = fetch_jobs(settings, ["a", "boom", "b"], scrape=scrape, sleep=sleeps.append, today=pd.Timestamp("2026-11-28").date())
-    # LinkedIn gave a 429 on the first term, so it isn't asked again.
-    assert calls == [("indeed", "a"), ("linkedin", "a"), ("indeed", "boom"), ("indeed", "b")]
+    # LinkedIn: 429, wait, one more try, 429 again -> not asked again this run.
+    assert calls == [("indeed", "a"), ("linkedin", "a"), ("linkedin", "a"), ("indeed", "boom"), ("indeed", "b")]
+    p, b = settings.pause_seconds, settings.backoff_seconds
+    assert sleeps == [p, b, p, p, p]  # a pause before every search, plus the one back-off
     assert len(report.jobs) == 2
-    assert any("429" in p and "skipping" in p for p in report.problems)
-    assert any("site changed its layout" in p for p in report.problems)
-    assert sleeps == [settings.pause_seconds] * 3  # a pause between every search
+    assert any("waiting" in x for x in report.problems)
+    assert any("429" in x and "skipping" in x for x in report.problems)
+    assert any("site changed its layout" in x for x in report.problems)
+
+
+def test_429_then_success_on_retry(settings):
+    settings.sites = ["linkedin"]
+    answers = [frame([], {"linkedin": "response status code 429"}), frame([row(id="li-1", site="linkedin")])]
+    report = fetch_jobs(settings, ["a"], scrape=lambda **kw: answers.pop(0), sleep=lambda s: None,
+                        today=pd.Timestamp("2026-11-28").date())  # fmt: skip
+    assert len(report.jobs) == 1
+    assert report.searches == 2
+
+
+def test_only_one_back_off_per_site_per_run(settings):
+    settings.sites = ["linkedin"]
+    answers = [
+        frame([], {"linkedin": "response status code 429"}),
+        frame([row(id="li-1")]),
+        frame([], {"linkedin": "response status code 429"}),
+    ]
+    sleeps = []
+    report = fetch_jobs(settings, ["a", "b", "c"], scrape=lambda **kw: answers.pop(0), sleep=sleeps.append,
+                        today=pd.Timestamp("2026-11-28").date())  # fmt: skip
+    assert report.searches == 3  # term c never searched
+    assert sleeps.count(settings.backoff_seconds) == 1
+
+
+def test_job_page_blocks_skip_the_site(settings):
+    settings.sites = ["linkedin"]
+    df = frame([row(id="li-1", description=None)])
+    df.attrs["warnings"] = {"linkedin": ["job 123: response status code 429 (blocked: use a proxy)", "job 456: redirected to /authwall"]}
+    calls = []
+
+    def scrape(**kw):
+        calls.append(kw["search_term"])
+        return df
+
+    report = fetch_jobs(settings, ["a", "b"], scrape=scrape, sleep=lambda s: None, today=pd.Timestamp("2026-11-28").date())
+    assert calls == ["a"]
+    assert any("2 job page(s) didn't load" in x and "skipping" in x for x in report.problems)
+
+
+def test_linkedin_job_pages_are_paced(monkeypatch):
+    from jobspy.linkedin import LinkedIn
+
+    from indeed_sucks.fetch import pace_linkedin_details
+
+    loaded = []
+    monkeypatch.setattr(LinkedIn, "_fetch_details", lambda self, job_id: loaded.append(job_id) or {})
+    sleeps = []
+    pace_linkedin_details(3, sleep=sleeps.append)
+    pace_linkedin_details(3, sleep=sleeps.append)  # applying twice doesn't double the pause
+    LinkedIn()._fetch_details("1")
+    LinkedIn()._fetch_details("2")
+    assert loaded == ["1", "2"]
+    assert sleeps == [3, 3]
 
 
 def test_search_is_gentle_and_centered_on_home(settings):
