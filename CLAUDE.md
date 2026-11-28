@@ -270,6 +270,10 @@ Where pay comes from:
 ## Commands
 
 - Install / sync the venv: `uv sync`
+- Everyday use: `uv run indeed-sucks daily` = fetch (skipped with a note if
+  `max_runs_per_day` is used up) → screen → review. A canceled or failed fetch stops
+  it; a failed AI step still opens the page. It calls `cmd_fetch`, `cmd_screen` and
+  `cmd_review`, so it can't get around the fetch limit.
 - Fetch and screen: `uv run indeed-sucks fetch` (or `--term "help desk"` to search
   one term; repeatable). Counts toward `max_runs_per_day`.
 - Show today's jobs: `uv run indeed-sucks list` (`--status dropped`, `--all`)

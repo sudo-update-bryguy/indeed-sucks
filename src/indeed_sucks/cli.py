@@ -194,6 +194,33 @@ def cmd_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_daily(args: argparse.Namespace) -> int:
+    """fetch -> screen -> review. Skips the fetch if today's limit is used."""
+    settings = load_settings()
+    conn = db.connect(DB_PATH)
+    runs_today = db.runs_on(conn, date.today())
+    conn.close()
+    if runs_today >= settings.max_runs_per_day:
+        print(f"Skipping fetch: today's limit is used ({runs_today} of {settings.max_runs_per_day} runs). "
+              "Screening and opening the review page with what's already saved.\n")  # fmt: skip
+    else:
+        print("== Fetch", flush=True)
+        status = cmd_fetch(argparse.Namespace(term=None))
+        if status == 130:
+            print("Stopping here because the fetch was canceled. Run `indeed-sucks daily` again when you're ready.")
+            return 130
+        if status != 0:
+            print("Stopping here because the fetch didn't run (see above).")
+            return status
+
+    print("\n== Screen", flush=True)
+    if cmd_screen(argparse.Namespace(again=False, no_ai=False)) != 0:
+        print("AI screening didn't finish; opening the review page anyway with what's ready.")
+
+    print("\n== Review", flush=True)
+    return cmd_review(argparse.Namespace(port=args.port, no_browser=args.no_browser))
+
+
 def cmd_applied(args: argparse.Namespace) -> int:
     conn = db.connect(DB_PATH)
     rows = tracker.applied(conn)
@@ -354,6 +381,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p_applied = sub.add_parser("applied", help="list every job you marked applied, with dates")
     p_applied.set_defaults(func=cmd_applied)
+
+    p_daily = sub.add_parser(
+        "daily", help="fetch (unless today's limit is used), screen, then open the review page"
+    )
+    p_daily.add_argument("--port", type=int, help="review page port (default: review_port in settings)")
+    p_daily.add_argument("--no-browser", action="store_true", help="don't open a browser")
+    p_daily.set_defaults(func=cmd_daily)
 
     p_drive = sub.add_parser("drive", help="show drive time and miles from home to towns")
     p_drive.add_argument("towns", nargs="+", metavar="'City, ST'")

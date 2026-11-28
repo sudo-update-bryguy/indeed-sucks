@@ -110,6 +110,7 @@ _Coming soon._
 ## Usage
 
 ```
+indeed-sucks daily                     # the usual morning: fetch, screen, then open the review page
 indeed-sucks fetch                     # search every term in my settings, then screen the results
 indeed-sucks fetch --term "help desk"  # search just one term (repeatable)
 indeed-sucks list                      # today's jobs: drive time, pay, status and why
@@ -123,6 +124,8 @@ indeed-sucks applied                   # everything I've applied to, with dates
 indeed-sucks drive "Ellijay, GA"       # drive time, miles, and whether it's checked or estimated
 indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 ```
+
+`daily` skips the fetch with a short note if I've already used today's fetches, and still screens and opens the review page. If I cancel the fetch with Ctrl+C, it stops there.
 
 `fetch` refuses to run more than twice a day. A run only counts if it finishes, or gets through more than half its searches. If I stop one early with Ctrl+C, it keeps the jobs it already found and doesn't use up a run.
 
