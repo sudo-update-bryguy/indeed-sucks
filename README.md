@@ -105,9 +105,65 @@ The `config/` folder has example files with no personal info, so anyone can see 
 
 ## Setup
 
-_Coming soon._
+**What you need**
+
+- Linux. I run it on CachyOS; I haven't tried other systems.
+- [uv](https://docs.astral.sh/uv/) to manage Python. The project needs Python 3.12 or newer, and uv sets that up for you.
+- [Ollama](https://ollama.com/) with the model named by `ai_model` in the settings (`qwen2.5:7b` by default).
+- A GPU with about 6 GB of memory for the model. I use an RTX 2060.
+- `pdftotext` from Poppler, to read the resume (the package is `poppler` or `poppler-utils` on most distros).
+
+**Install**
+
+```
+git clone https://github.com/sudo-update-bryguy/indeed-sucks.git
+cd indeed-sucks
+uv sync
+git config core.hooksPath hooks   # turns on the hook that blocks commits from private/
+ollama pull qwen2.5:7b
+```
+
+**Private files**
+
+Everything personal goes in `private/`, which never gets committed. Start from the examples:
+
+```
+mkdir -p private
+cp config/settings.example.toml private/settings.toml
+cp config/facts.example.toml    private/facts.toml
+cp config/stories.example.md    private/stories.md
+cp /path/to/your/resume.pdf     private/resume.pdf
+```
+
+Then fill them in:
+
+- `private/settings.toml`: set `home` to your town, `contact_url` to a URL that identifies you (a GitHub profile works; OpenStreetMap's map services require one), and `search_terms` to the jobs you want. Every other setting has a comment saying what it does.
+- `private/facts.toml`: your true answers to common screener questions. Anything left blank comes back as "ASK BRYAN" instead of a guess.
+- `private/stories.md`: your own stories, in your own words. Story questions are only drafted from these.
+- `private/resume.pdf`: turned into text on your computer the first time the tool needs it.
+
+**Check that it works**
+
+```
+uv run pytest
+uv run indeed-sucks eval   # needs Ollama running; scores the model on the made-up test postings
+```
 
 ## Usage
+
+Run the commands from the project folder with `uv run indeed-sucks ...` (or activate `.venv` first and leave off `uv run`).
+
+**My daily routine**
+
+1. Run `indeed-sucks daily`. It fetches new jobs (or skips that with a note if I've used today's fetches), screens them, and opens the review page.
+2. Work down the page. Kept jobs come first, best fit first. Borderline jobs list exactly what needs a look. Dropped jobs are folded up at the bottom in case the tool got one wrong.
+3. If a job says "check drive time to <town>", I look the town up once on Google Maps and record it, like `indeed-sucks drive-set "Canton, GA" 58`. Then `indeed-sucks screen --again` re-checks today's jobs with it, and that town is settled for good.
+4. For a job I want, I click **Open posting**, paste its screener questions into **Draft answers to screener questions**, and click **Draft answers**. I fix anything that needs it, click **Copy** to paste each answer into the application, and click **Save to my answers** on the ones I'll want again.
+5. I submit the application myself on the job site, then click **Applied**. **Skip** and **Not interested** hide a job I'm not applying to. Either way it won't show up again, reposts included, and the note that pops up has an **Undo**.
+6. When the AI gets something wrong, I click **AI got this wrong**, pick the part and the right answer, and save it. `indeed-sucks eval --real` shows whether a later change fixed it.
+7. `indeed-sucks applied` lists everything I've applied to, with dates.
+
+**All commands**
 
 ```
 indeed-sucks daily                     # the usual morning: fetch, screen, then open the review page
@@ -134,7 +190,7 @@ indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 Things I found while building this, and what I did about them.
 
 ### Job boards
-- **JobSpy disguises itself as a browser.** For Glassdoor and ZipRecruiter it fakes a Chrome/Safari network fingerprint to get past bot detection. That breaks my own no-workarounds rule, so I turned both boards off.
+- **JobSpy disguises itself as a browser.** For Glassdoor and ZipRecruiter it fakes a Chrome/Safari network fingerprint to get past bot detection. That breaks my own no-workarounds rule, so I turned both boards off. Losing Glassdoor costs less than it sounds: according to Indeed's employer guide, jobs posted on Indeed automatically appear on Glassdoor, and Glassdoor legally merged into Indeed, Inc. on July 1, 2026.
 - **LinkedIn and Google block automated requests.** LinkedIn returned a 429 ("too many requests") on the very first search of a full run, and again after waiting a minute. Google now serves a JavaScript redirect page to anything that isn't a real browser. Getting past either would take the kind of workaround I ruled out, so both are off. Indeed is the only source right now.
 - **Canceled runs used to count against the daily limit.** Jobs were only saved at the end, so Ctrl+C lost everything. Now jobs are saved after each search, and a run only counts if it finishes or gets through more than half of its searches.
 
@@ -160,7 +216,7 @@ Things I found while building this, and what I did about them.
 
 ### Known limitations
 - Indeed is the only source.
-- Fit scores from a 7B model are rough. The first version gave six of seven kept jobs a 3/10, including an entry-level cleaning job marked down for not having cleaning experience. After one recalibration most land at 5, so I treat the score as a hint.
+- Fit scores from a 7B model are rough. A strong local match scored 3/10 for "lacking leadership experience" even though my resume shows I trained new reps, so I treat the score as a hint.
 - Whether my resume covers "N years in field X" is still the model's call. When it's wrong, the job lands in borderline, never dropped.
 
 ## Built with
