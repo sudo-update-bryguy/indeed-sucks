@@ -84,7 +84,7 @@ indeed-sucks drive "Ellijay, GA"       # drive time, miles, and whether it's che
 indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 ```
 
-`fetch` refuses to run more than twice a day.
+`fetch` refuses to run more than twice a day. A run only counts if it finishes, or gets through more than half its searches. If I stop one early with Ctrl+C, it keeps the jobs it already found and doesn't use up a run.
 
 ## Built with
 

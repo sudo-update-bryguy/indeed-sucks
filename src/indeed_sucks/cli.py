@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from collections import Counter
 from datetime import date
@@ -52,16 +53,22 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         return 1
     commute = _commute(conn, settings)  # fails early if contact_url is missing
 
-    print(f"Searching {', '.join(settings.sites)} for {len(terms)} term(s), "
-          f"pausing {settings.pause_seconds:g}s between searches...", flush=True)  # fmt: skip
-    run_id = db.start_run(conn, terms, settings.sites)
-    report = fetch_jobs(settings, terms)
-    counts = Counter(db.add_job(conn, job) for job in report.jobs)
-    conn.commit()
-    db.finish_run(conn, run_id, counts, report.problems)
+    planned = len(terms) * len(settings.sites)
+    print(f"Searching {', '.join(settings.sites)} for {len(terms)} term(s) ({planned} searches), "
+          f"pausing {settings.pause_seconds:g}s between searches. Ctrl+C to stop.", flush=True)  # fmt: skip
+    run_id = db.start_run(conn, terms, settings.sites, planned)
+    counts: Counter[str] = Counter()
+
+    def save(jobs, completed: int) -> None:
+        with conn:  # one transaction per search: all of it is saved, or none
+            counts.update(db.add_job(conn, job) for job in jobs)
+            db.record_progress(conn, run_id, completed)
+
+    report = fetch_jobs(settings, terms, on_search=save)
+    db.finish_run(conn, run_id, counts, report.problems, completed=report.completed, canceled=report.canceled)
 
     print(
-        f"\n{report.searches} searches, {len(report.jobs)} listings: "
+        f"\n{report.completed} of {planned} searches done, {len(report.jobs)} listings: "
         f"{counts['new']} new, {counts['duplicate']} duplicates of other listings, "
         f"{counts['seen']} already seen"
         + (f", {report.too_old} older than {settings.hours_old}h skipped" if report.too_old else "")
@@ -69,8 +76,30 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     for problem in report.problems:
         print(f"  problem: {problem}")
 
+    if report.canceled:
+        if db.run_counts(conn, run_id):
+            limit_note = "It still counts toward today's limit, since most searches were done."
+        else:
+            limit_note = "It doesn't count toward today's limit."
+        print(f"\nfetch canceled. Saved the {counts['new']} new job(s) found so far; "
+              f"`indeed-sucks screen` will check them. {limit_note}")  # fmt: skip
+        conn.close()
+        if report.search_running:
+            # JobSpy's own worker threads would keep the process alive until the
+            # canceled search finished. Everything is saved, so leave now.
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(130)
+        return 130
+
     print("Checking drive times and pay (map lookups are cached, max 1/second)...")
-    screened = screen_unscreened(conn, settings, commute)
+    try:
+        screened = screen_unscreened(conn, settings, commute)
+    except KeyboardInterrupt:
+        left = len(db.unscreened(conn))
+        print(f"\nscreening canceled. The fetch itself finished; {left} job(s) still need "
+              "screening: run `indeed-sucks screen`.")  # fmt: skip
+        return 130
     print(f"Screened {screened} job(s). Run `indeed-sucks list` to see them.")
     return 0
 
@@ -217,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     except (SettingsError, FetchError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\ncanceled", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

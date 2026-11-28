@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -124,7 +125,31 @@ class FetchReport:
     jobs: list[Job] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     too_old: int = 0
-    searches: int = 0
+    searches: int = 0  # searches started, including a 429 retry
+    planned: int = 0  # terms x sites
+    completed: int = 0  # term/site searches finished (retry included in its search)
+    canceled: bool = False  # Ctrl+C
+    search_running: bool = False  # a canceled search is still running in the background
+
+
+def _interruptible(fn: Callable[..., pd.DataFrame], **kwargs) -> pd.DataFrame:
+    """Run one JobSpy search in a background thread so Ctrl+C stops us right
+    away instead of waiting for the search (up to minutes on LinkedIn)."""
+    result: dict[str, object] = {}
+
+    def target() -> None:
+        try:
+            result["df"] = fn(**kwargs)
+        except BaseException as e:  # handed back to the main thread below
+            result["error"] = e
+
+    worker = threading.Thread(target=target, name="jobspy-search", daemon=True)
+    worker.start()
+    while worker.is_alive():
+        worker.join(0.2)
+    if "error" in result:
+        raise result["error"]
+    return result["df"]
 
 
 def check_sites(sites: list[str]) -> None:
@@ -146,7 +171,12 @@ def fetch_jobs(
     scrape: Callable[..., pd.DataFrame] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     today: date | None = None,
+    on_search: Callable[[list[Job], int], None] | None = None,
 ) -> FetchReport:
+    """Search every term on every site. After each search, `on_search(jobs,
+    completed)` gets that search's jobs so they can be saved right away.
+    Ctrl+C stops the run; the report says so (canceled) and keeps what was
+    already fetched."""
     check_sites(settings.sites)
     if scrape is None:
         from jobspy import scrape_jobs as scrape
@@ -157,7 +187,7 @@ def fetch_jobs(
 
     today = today or date.today()
     oldest = today - timedelta(days=math.ceil(settings.hours_old / 24))
-    report = FetchReport()
+    report = FetchReport(planned=len(terms) * len(settings.sites))
     skipped: set[str] = set()
     backed_off: set[str] = set()  # one 429 back-off per site per run
 
@@ -167,7 +197,8 @@ def fetch_jobs(
         report.searches += 1
         log.info("searching %s for '%s'", site, term)
         try:
-            df = scrape(
+            df = _interruptible(
+                scrape,
                 site_name=[site],
                 search_term=term,
                 location=settings.home,
@@ -179,10 +210,23 @@ def fetch_jobs(
                 description_format="markdown",
                 verbose=None,
             )
+        except KeyboardInterrupt:
+            report.search_running = True
+            raise
         except Exception as e:  # one bad site shouldn't end the run
             return None, [f"{type(e).__name__}: {e}"]
+        if not isinstance(df, pd.DataFrame):
+            return None, [f"no results table returned (got {type(df).__name__})"]
         return df, [str(m) for m in (df.attrs.get("errors") or {}).values()]
 
+    try:
+        _search_all(settings, terms, report, skipped, backed_off, search, sleep, oldest, on_search)
+    except KeyboardInterrupt:
+        report.canceled = True
+    return report
+
+
+def _search_all(settings, terms, report, skipped, backed_off, search, sleep, oldest, on_search) -> None:
     for term in terms:
         for site in settings.sites:
             if site in skipped:
@@ -198,18 +242,21 @@ def fetch_jobs(
                 df, errors = search(site, term)
             for message in errors:
                 _problem(report, skipped, site, term, message)
-            if df is None:
-                continue
-            _page_warnings(report, skipped, site, term, df.attrs.get("warnings") or {})
-            for row in df.to_dict("records"):
-                job = normalize_row(row, site)
-                if job is None:
-                    continue
-                if job.posted_date and job.posted_date < oldest.isoformat():
-                    report.too_old += 1
-                    continue
-                report.jobs.append(job)
-    return report
+            found: list[Job] = []
+            if df is not None:
+                _page_warnings(report, skipped, site, term, df.attrs.get("warnings") or {})
+                for row in df.to_dict("records"):
+                    job = normalize_row(row, site)
+                    if job is None:
+                        continue
+                    if job.posted_date and job.posted_date < oldest.isoformat():
+                        report.too_old += 1
+                        continue
+                    found.append(job)
+            report.jobs.extend(found)
+            report.completed += 1
+            if on_search:
+                on_search(found, report.completed)
 
 
 def _rate_limited(message: str) -> bool:

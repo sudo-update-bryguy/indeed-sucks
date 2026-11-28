@@ -30,7 +30,11 @@ resume → draft answers from facts file → Bryan reviews and submits → track
    copy its contents into committed files, tests, fixtures, or examples, and never
    bypass the hook with `--no-verify`. Test fixtures use made-up data.
 5. **Keep fetching gentle.** Small batches, at most a couple of runs per day
-   (`max_runs_per_day` is enforced), polite delays between requests. No proxies,
+   (`max_runs_per_day` is enforced), polite delays between requests. A run counts
+   toward the limit if it finished, or if it completed more than half its planned
+   searches before being stopped (Ctrl+C or a crash). Jobs are saved after every
+   search, so a canceled run keeps what it found. Don't loosen what counts, and don't
+   reset run counts unless Bryan asks. No proxies,
    rotating user agents, CAPTCHA solving, headless-browser tricks, or any other
    anti-bot workaround.
    - **Blocks:** a 403 skips that site for the rest of the run. A 429 ("too many

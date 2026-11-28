@@ -69,13 +69,16 @@ CREATE TABLE IF NOT EXISTS drive_times (
 CREATE TABLE IF NOT EXISTS fetch_runs (
     id          INTEGER PRIMARY KEY,
     started_at  TEXT NOT NULL,
-    finished_at TEXT,
+    finished_at TEXT,                 -- NULL if the run crashed or is still going
     terms       TEXT NOT NULL,        -- JSON list
     sites       TEXT NOT NULL,        -- JSON list
     new_jobs    INTEGER,
     duplicates  INTEGER,
     already_seen INTEGER,
-    problems    TEXT                  -- JSON list
+    problems    TEXT,                 -- JSON list
+    planned_searches   INTEGER,       -- terms x sites
+    completed_searches INTEGER NOT NULL DEFAULT 0,  -- updated after every search
+    canceled    INTEGER NOT NULL DEFAULT 0          -- 1 = stopped with Ctrl+C
 );
 """
 
@@ -95,10 +98,20 @@ def connect(path: Path) -> sqlite3.Connection:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Bring databases made by older versions up to date."""
-    columns = {r["name"] for r in conn.execute("PRAGMA table_info(drive_times)")}
-    if "miles" not in columns:
-        conn.execute("ALTER TABLE drive_times ADD COLUMN miles REAL")
-        conn.commit()
+    added = {
+        "drive_times": {"miles": "REAL"},
+        "fetch_runs": {
+            "planned_searches": "INTEGER",
+            "completed_searches": "INTEGER NOT NULL DEFAULT 0",
+            "canceled": "INTEGER NOT NULL DEFAULT 0",
+        },
+    }
+    for table, columns in added.items():
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    conn.commit()
 
 
 def _row_to_job(row: sqlite3.Row) -> Job:
@@ -217,30 +230,52 @@ def jobs_first_seen_on(conn: sqlite3.Connection, day: date) -> list[sqlite3.Row]
     ).fetchall()
 
 
+# A run counts toward max_runs_per_day if it finished on its own, or if it got
+# through more than half of its planned searches before it was stopped.
+_COUNTS = """(
+    (finished_at IS NOT NULL AND canceled = 0)
+    OR (planned_searches > 0 AND completed_searches * 2 > planned_searches)
+)"""
+
+
 def runs_on(conn: sqlite3.Connection, day: date) -> int:
+    """Runs on this day that count toward max_runs_per_day."""
     return conn.execute(
-        "SELECT COUNT(*) FROM fetch_runs WHERE substr(started_at, 1, 10) = ?",
+        f"SELECT COUNT(*) FROM fetch_runs WHERE substr(started_at, 1, 10) = ? AND {_COUNTS}",
         (day.isoformat(),),
     ).fetchone()[0]
 
 
-def start_run(conn: sqlite3.Connection, terms: list[str], sites: list[str]) -> int:
+def run_counts(conn: sqlite3.Connection, run_id: int) -> bool:
+    return bool(
+        conn.execute(f"SELECT {_COUNTS} FROM fetch_runs WHERE id = ?", (run_id,)).fetchone()[0]
+    )
+
+
+def start_run(conn: sqlite3.Connection, terms: list[str], sites: list[str], planned: int | None = None) -> int:
+    planned = len(terms) * len(sites) if planned is None else planned
     cur = conn.execute(
-        "INSERT INTO fetch_runs (started_at, terms, sites) VALUES (?, ?, ?)",
-        (now(), json.dumps(terms), json.dumps(sites)),
+        "INSERT INTO fetch_runs (started_at, terms, sites, planned_searches) VALUES (?, ?, ?, ?)",
+        (now(), json.dumps(terms), json.dumps(sites), planned),
     )
     conn.commit()
     return cur.lastrowid
 
 
+def record_progress(conn: sqlite3.Connection, run_id: int, completed: int) -> None:
+    conn.execute("UPDATE fetch_runs SET completed_searches = ? WHERE id = ?", (completed, run_id))
+
+
 def finish_run(
-    conn: sqlite3.Connection, run_id: int, counts: dict[str, int], problems: list[str]
-) -> None:
+    conn: sqlite3.Connection, run_id: int, counts: dict[str, int], problems: list[str],
+    *, completed: int | None = None, canceled: bool = False,
+) -> None:  # fmt: skip
     conn.execute(
         """UPDATE fetch_runs SET finished_at = ?, new_jobs = ?, duplicates = ?,
-               already_seen = ?, problems = ? WHERE id = ?""",
+               already_seen = ?, problems = ?, canceled = ?,
+               completed_searches = COALESCE(?, completed_searches) WHERE id = ?""",
         (now(), counts.get("new", 0), counts.get("duplicate", 0), counts.get("seen", 0),
-         json.dumps(problems), run_id),
+         json.dumps(problems), int(canceled), completed, run_id),
     )  # fmt: skip
     conn.commit()
 
