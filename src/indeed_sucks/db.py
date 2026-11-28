@@ -82,6 +82,32 @@ CREATE TABLE IF NOT EXISTS ai_screens (
     PRIMARY KEY (job_id, cache_key)
 );
 
+-- Fit score (1-10) for kept jobs, cached like ai_screens.
+CREATE TABLE IF NOT EXISTS ai_fits (
+    job_id     INTEGER NOT NULL REFERENCES jobs (id),
+    cache_key  TEXT NOT NULL,
+    fit        INTEGER NOT NULL,
+    reason     TEXT NOT NULL,
+    seconds    REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, cache_key)
+);
+
+-- What Bryan did with a job on the review page: applied / skip / not_interested.
+-- Title, company and town are copied so reposts of the same job can be hidden.
+CREATE TABLE IF NOT EXISTS decisions (
+    id         INTEGER PRIMARY KEY,
+    job_id     INTEGER NOT NULL REFERENCES jobs (id),
+    action     TEXT NOT NULL,
+    decided_at TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    company    TEXT,
+    city       TEXT,
+    state      TEXT,
+    is_remote  INTEGER NOT NULL,
+    url        TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS fetch_runs (
     id          INTEGER PRIMARY KEY,
     started_at  TEXT NOT NULL,

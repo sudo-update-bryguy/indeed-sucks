@@ -205,6 +205,43 @@ Where pay comes from:
 - `indeed-sucks drive "Ellijay, GA" ...` prints the time used, whether it's checked
   or computed, the computed time, miles and the verdict.
 
+## Review page, answers and tracker (`review.py`, `answers.py`, `rank.py`, `tracker.py`, `realcases.py`)
+
+- **Never** add anything that logs in to a job site, fills or submits a job site's
+  form, or sends answers anywhere. Bryan copies answers and applies by hand.
+- **The server stays local:** it binds to 127.0.0.1 only, rejects any Host that isn't
+  127.0.0.1/localhost on its port (DNS rebinding), requires the per-run token on every
+  `/api/` call, and sends a strict CSP. Job text is untrusted: the page inserts it
+  with `textContent` only, never `innerHTML`. Keep all of that when changing it.
+- **Fit ranking:** kept jobs only, 1-10 plus one sentence, cached in `ai_fits` under
+  `rank.fit_key` (bump `FIT_PROMPT_VERSION` when the prompt changes). Sorted by fit,
+  then drive time. Scores from a 7B model are coarse; use Bryan's real cases to judge
+  changes, not his job list.
+- **Drafting answers:**
+  - Fact questions → `private/facts.toml` only, no AI. Blank or unknown facts (age,
+    criminal history, evenings) → "ASK BRYAN: ...". Never guess them.
+  - Pay questions → the job's fixed rate, else the top of a narrow range, else
+    `desired_pay`, else ASK BRYAN. No AI.
+  - Story questions (`answers.STORY_TOPICS`, "tell us about a time", "why do you
+    want...") → only from the matching section of `private/stories.md`. If it's
+    empty: ASK BRYAN, and the model is **not called** (on 2026-11-28 it invented an
+    upset-customer story when it had none). Never weaken this.
+  - Other written questions → the local model, resume + stories + posting only. It
+    must not describe events, feelings or results that aren't in his stories.
+    Banned phrases (`banned_phrases`) get one retry, then a warning. Em-dashes are
+    replaced. Numbers not found in his files are flagged. 2-5 sentences.
+  - Bryan writes his stories himself. Never write, fill in or "improve" his stories,
+    facts or saved answers.
+- **Answer bank** (`private/answer_bank.json`): answers Bryan edited and saved. A
+  similar written question gets his saved answer first, with no AI call.
+- **Tracker** (`decisions` table): applied / skip / not_interested. Decided jobs and
+  reposts of them (`normalize.same_job`) never show on the review page again.
+  `indeed-sucks applied` lists applications with dates.
+- **Real cases** (`private/real_cases.json`): Bryan's own labels from "AI got this
+  wrong". They hold real postings, so they stay private. `indeed-sucks eval --real` is
+  the real accuracy test, separate from the made-up fixtures. Never create, edit or
+  relabel real cases yourself.
+
 ## Project layout
 
 - `src/indeed_sucks/`: the package. CLI entry point is `indeed_sucks.cli:main`,
@@ -218,11 +255,15 @@ Where pay comes from:
     that hit).
   - `ai.py` (Ollama client, prompt, evidence check, keyword cross-check, rules on the
     answer), `resume.py` (local resume text), `evaluate.py` (`indeed-sucks eval`).
+  - `review.py` (local server + page), `answers.py` (drafting, answer bank), `rank.py`
+    (fit scores), `tracker.py` (applied / skip / not interested), `realcases.py`
+    (`eval --real`), `stories.py` (reads `private/stories.md`).
 - `tests/fixtures/eval_postings.toml`: made-up postings with known answers.
 - `tests/`: pytest tests. Use made-up data only.
-- `config/*.example.toml`: committed templates with no personal data.
-- `private/`: Bryan's real `settings.toml`, `facts.toml`, resume, application history
-  and `jobs.db`. Read at runtime, never committed. When you add a setting, add it to
+- `config/*.example.toml`, `config/stories.example.md`: committed templates with no
+  personal data.
+- `private/`: Bryan's real `settings.toml`, `facts.toml`, `stories.md`, resume,
+  `answer_bank.json`, `real_cases.json` and `jobs.db` (jobs, caches, decisions). Read at runtime, never committed. When you add a setting, add it to
   `config/settings.example.toml` and the `Settings` dataclass in `config.py`.
 - `hooks/pre-commit`: blocks commits that include `private/` files.
 
@@ -235,7 +276,9 @@ Where pay comes from:
 - Rule checks + AI screening for anything not screened yet: `uv run indeed-sucks screen`
   (`--no-ai` for rules only). `fetch` runs the rule checks only.
 - Re-run rule checks on today's jobs (cached AI answers are re-used): `uv run indeed-sucks screen --again`
-- Score the model on the fixtures (needs Ollama running): `uv run indeed-sucks eval`
+- Score the model on the fixtures (needs Ollama running): `uv run indeed-sucks eval`;
+  on Bryan's labeled real cases: `uv run indeed-sucks eval --real`
+- Review page: `uv run indeed-sucks review` (`--no-browser`, `--port`). Applications: `uv run indeed-sucks applied`
 - Run tests: `uv run pytest`. Tests never touch the network or Ollama: mock JobSpy,
   the map services and the model (see `tests/conftest.py`, `tests/test_ai.py`).
 - Enable the pre-commit hook in a fresh clone: `git config core.hooksPath hooks`

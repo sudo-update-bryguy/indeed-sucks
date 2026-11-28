@@ -15,6 +15,10 @@ SETTINGS_PATH = PRIVATE_DIR / "settings.toml"
 EXAMPLE_SETTINGS_PATH = PROJECT_ROOT / "config" / "settings.example.toml"
 DB_PATH = PRIVATE_DIR / "jobs.db"
 FACTS_PATH = PRIVATE_DIR / "facts.toml"
+STORIES_PATH = PRIVATE_DIR / "stories.md"
+EXAMPLE_STORIES_PATH = PROJECT_ROOT / "config" / "stories.example.md"
+ANSWER_BANK_PATH = PRIVATE_DIR / "answer_bank.json"
+REAL_CASES_PATH = PRIVATE_DIR / "real_cases.json"
 
 
 class SettingsError(Exception):
@@ -53,6 +57,9 @@ class Settings:
     ai_context_tokens: int = 6144
     ai_max_description_chars: int = 14000
     ai_timeout_seconds: float = 300
+    review_port: int = 8765
+    review_days: int = 7
+    banned_phrases: list[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict) -> Settings:

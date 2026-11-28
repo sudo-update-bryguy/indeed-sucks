@@ -187,6 +187,33 @@ ai_max_description_chars = 14000
 # Give up on one job after this many seconds.
 ai_timeout_seconds = 300
 
+# ---------------------------------------------------------------- Review page and answers
+
+# `indeed-sucks review` serves the review page here, on 127.0.0.1 only.
+review_port = 8765
+
+# The review page shows jobs first seen in the last this-many days.
+review_days = 7
+
+# Drafted answers must never contain these (case doesn't matter). A draft that
+# does gets one retry, then a warning on the page. Em-dashes are always removed.
+banned_phrases = [
+    "I am passionate about",
+    "I'm passionate about",
+    "passionate",
+    "thrilled",
+    "leverage",
+    "dynamic",
+    "fast-paced environment",
+    "I believe I would be a great fit",
+    "great fit",
+    "synergy",
+    "I am excited to",
+    "I'm excited to",
+    "taught me the importance of",
+    "aligns well with",
+]
+
 # ---------------------------------------------------------------- Drive-time overrides
 
 # One-way drive times you've checked yourself on Google Maps, in minutes.

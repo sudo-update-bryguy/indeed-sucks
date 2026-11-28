@@ -180,13 +180,17 @@ class OllamaClient:
 
     def screen(self, prompt: str) -> tuple[dict, float]:
         """Ask the model about one posting. Returns (answer, seconds)."""
+        return self.chat_json(SYSTEM_PROMPT, prompt, SCHEMA)
+
+    def chat_json(self, system: str, prompt: str, schema: dict, num_predict: int = 700) -> tuple[dict, float]:
+        """One JSON answer from the model (temperature 0). Returns (answer, seconds)."""
         body = {
             "model": self.model,
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
-            "format": SCHEMA,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+            "format": schema,
             "stream": False,
             "keep_alive": "10m",
-            "options": {"temperature": 0, "seed": 0, "num_ctx": self.num_ctx, "num_predict": 700},
+            "options": {"temperature": 0, "seed": 0, "num_ctx": self.num_ctx, "num_predict": num_predict},
         }
         start = time.monotonic()
         try:

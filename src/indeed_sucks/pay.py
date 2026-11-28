@@ -244,6 +244,19 @@ def listing_pay(
     return Pay(pay_min, pay_max, interval, "description" if source == "description" else "listing")
 
 
+def effective_pay(
+    pay_min: float | None, pay_max: float | None, pay_interval: str | None, pay_source: str | None,
+    description: str | None,
+) -> Pay | None:
+    """The one pay figure to quote for a job: the listing's pay (not a board
+    estimate), else a single pay statement from the description, else None."""
+    listed = None if pay_source == "estimated" else listing_pay(pay_min, pay_max, pay_interval, pay_source)
+    written = parse_description_pay(description)
+    if listed and not (listed.source == "description" and written):
+        return listed
+    return written[0] if len(written) == 1 else None
+
+
 def check_pay(
     title: str,
     description: str | None,

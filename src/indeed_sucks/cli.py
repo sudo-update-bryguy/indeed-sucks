@@ -26,6 +26,9 @@ from indeed_sucks.ai import AIError, OllamaClient
 from indeed_sucks.ai import cache_key as ai_cache_key
 from indeed_sucks.evaluate import run_eval
 from indeed_sucks.resume import ResumeError, load_resume
+from indeed_sucks import realcases, tracker
+from indeed_sucks.rank import fit_key, rank_kept
+from indeed_sucks.review import App, serve
 from indeed_sucks.screen import ai_screen, screen_unscreened
 from indeed_sucks.verdict import BORDERLINE, DROPPED, KEEP
 
@@ -155,7 +158,52 @@ def cmd_screen(args: argparse.Namespace) -> int:
         print(f"Re-used cached answers for {run.from_cache} job(s).")
     if run.failed:
         print(f"{run.failed} job(s) failed and went to borderline; `indeed-sucks screen` will retry them.")
-    print("Run `indeed-sucks list` to see the results.")
+    _rank(conn, settings, client, resume)
+    print("Run `indeed-sucks list` or `indeed-sucks review` to see the results.")
+    return 0
+
+
+def _rank(conn, settings, client, resume) -> None:
+    def progress(i, n, row, fit, seconds):
+        shown = f"fit {fit}/10 {seconds:.1f}s" if fit is not None else "failed"
+        print(f"  [{i}/{n}] {shown:<15} {row['title'][:55]} | {row['company'] or '?'}", flush=True)
+
+    waiting = conn.execute(
+        "SELECT COUNT(*) FROM jobs WHERE status = 'keep' AND id NOT IN (SELECT job_id FROM ai_fits WHERE cache_key = ?)",
+        (fit_key(settings.ai_model, resume),),
+    ).fetchone()[0]
+    if waiting:
+        print(f"Fit scores for {waiting} kept job(s):", flush=True)
+        times = rank_kept(conn, settings, client, resume, progress)
+        if times:
+            print(f"  {sum(times) / len(times):.1f}s each on average.")
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    resume, facts = load_resume(), load_facts()
+    client = _ai_client(settings)
+    conn = db.connect(DB_PATH)
+    try:
+        client.check()
+        _rank(conn, settings, client, resume)
+    except AIError as e:
+        print(f"Note: {e}. The page works, but fit scores and AI drafts won't until Ollama is running.")
+    app = App(settings, DB_PATH, resume=resume, facts=facts, client=client)
+    serve(app, args.port or settings.review_port, open_browser=not args.no_browser)
+    return 0
+
+
+def cmd_applied(args: argparse.Namespace) -> int:
+    conn = db.connect(DB_PATH)
+    rows = tracker.applied(conn)
+    if not rows:
+        print("Nothing marked applied yet. Use the Applied button on the review page.")
+        return 0
+    print(f"Applied to {len(rows)} job(s):")
+    for r in rows:
+        place = ", ".join(p for p in (r["city"], r["state"]) if p) or ("Remote" if r["is_remote"] else "?")
+        print(f"  {r['decided_at'][:10]}  {r['title']} | {r['company'] or '?'} | {place}\n              {r['url']}")
     return 0
 
 
@@ -163,6 +211,16 @@ def cmd_eval(args: argparse.Namespace) -> int:
     settings = load_settings()
     client = _ai_client(settings)
     client.check()
+    if args.real:
+        cases = realcases.load()
+        if not cases:
+            print("No real cases yet. Use \"AI got this wrong\" on the review page to add some.")
+            return 0
+        real = realcases.run_real(settings, client, load_resume(), load_facts(), progress=lambda line: print(line, flush=True))
+        parts = ", ".join(f"{realcases.PARTS[k]} {r}/{t}" for k, (r, t) in real.by_part.items())
+        print(f"\nReal cases: {real.right}/{real.total} right now ({parts}).")
+        print("These are jobs the AI got wrong before; a right answer means the current model or prompt fixed it.")
+        return 0 if real.right == real.total else 2
     report = run_eval(settings, client, load_resume(), load_facts(), progress=lambda line: print(line, flush=True))
     print(f"\nScore: {report.passed_checks}/{report.total_checks} checks right, "
           f"{report.passed_postings}/{report.total_postings} postings fully right. "
@@ -230,6 +288,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     summary = ", ".join(f"{by_status[s]} {s}" for s in [*STATUS_ORDER, "unscreened"] if by_status[s])
     print(f"{heading}: {len(rows)}" + (f" ({summary})" if summary else ""))
 
+    past = tracker.decisions(conn)
     order = {s: i for i, s in enumerate(STATUS_ORDER)}
     rows.sort(key=lambda r: (order.get(r["status"], 9), r["drive_minutes"] or 0))
     for r in rows:
@@ -253,6 +312,9 @@ def cmd_list(args: argparse.Namespace) -> int:
         print(f"    drive: {drive:<8} pay: {r['pay_display'] or '-'}")
         print(f"    why:   {why}")
         print(f"    ai:    {ai_line}")
+        if (d := tracker.decided(conn, r, past)) is not None:
+            print(f"    you:   {tracker.ACTIONS[d['action']].lower()} on {d['decided_at'][:10]}"
+                  + ("" if d["job_id"] == r["id"] else " (an earlier posting of this job)"))
         print(f"    seen:  {sites}; posted {r['posted_date'] or '?'}")
         print(f"    url:   {r['url']}")
     return 0
@@ -282,7 +344,16 @@ def main(argv: list[str] | None = None) -> int:
     p_screen.set_defaults(func=cmd_screen)
 
     p_eval = sub.add_parser("eval", help="run the AI on the test postings in tests/fixtures and score it")
+    p_eval.add_argument("--real", action="store_true", help="run it on the real jobs you marked \"AI got this wrong\" instead")
     p_eval.set_defaults(func=cmd_eval)
+
+    p_review = sub.add_parser("review", help="open the review page (127.0.0.1 only)")
+    p_review.add_argument("--port", type=int, help="port (default: review_port in settings)")
+    p_review.add_argument("--no-browser", action="store_true", help="don't open a browser")
+    p_review.set_defaults(func=cmd_review)
+
+    p_applied = sub.add_parser("applied", help="list every job you marked applied, with dates")
+    p_applied.set_defaults(func=cmd_applied)
 
     p_drive = sub.add_parser("drive", help="show drive time and miles from home to towns")
     p_drive.add_argument("towns", nargs="+", metavar="'City, ST'")

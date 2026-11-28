@@ -30,10 +30,11 @@ That leaves Indeed as the only source. It still gets JobSpy's standard browser-s
 2. **Drive-time filter**: keep jobs within a 65-minute drive of Blue Ridge, GA. Remote jobs are kept.
 3. **Screen pay and categories with plain rules**: drop commission and open-ended pay and the sales jobs I don't want (rules below).
 4. **AI screening on my own computer**: a local model (qwen2.5:7b through Ollama, free) reads each job that's left, next to my resume, and checks for degree requirements, hidden commission, the wrong kind of job, and requirements I don't meet. It has to quote the posting for anything it flags, and the tool checks those quotes.
-5. **Rank** what's left against my resume.
-6. **Draft answers** to application questions using only my own facts file.
-7. **I review and submit** every application myself.
-8. **Track** what I've applied to so I never apply twice.
+5. **Rank** what's left: the local AI gives each kept job a fit score from 1 to 10 against my resume, with a one-sentence reason.
+6. **Review page**: one page on my own computer with kept jobs first, then borderline ones with the reasons, then the dropped ones tucked away at the bottom.
+7. **Draft answers**: I paste an employer's screener questions and get drafts I can edit and copy. Facts come from my facts file, written answers from my resume and my own stories.
+8. **I review and submit** every application myself, on the job site, by hand.
+9. **Track** what I've applied to, skipped or passed on, so those jobs (and reposts of them) never show up again.
 
 Every job that gets filtered is marked **keep**, **borderline**, or **dropped**, with a plain-English reason, so I can see why and catch mistakes.
 
@@ -76,9 +77,29 @@ Getting drive times right took a few tries. The tool works them out with OpenStr
 
 Every job gets a reason that lists every rule it hit, like "dropped: drive time 1h12m > 65m; open-ended pay (up to $100,000/yr)", so I can check the tool's work.
 
+## The review page
+
+`indeed-sucks review` opens a page in my browser. It runs on my own computer and only my computer can reach it (it listens on 127.0.0.1, and every request needs a secret key the page gets when it opens). It never talks to a job site.
+
+Each job card shows the title, company, town, drive time, pay as listed, what the AI thinks the job is, every reason it was kept or flagged (with the quotes from the posting), the fit score, and a link to the posting.
+
+**Drafting answers.** I paste the employer's screener questions into the box on a card, one per line, and click "Draft answers":
+
+- Yes/no and fact questions (driver's license, transportation, lifting, weekends, nights, background check, drug test, start date, work authorization, sponsorship) come straight from my facts file. No AI.
+- Pay questions get the job's own rate if it lists a fixed one, the top of the range if it lists a narrow one, and my desired pay if it lists nothing.
+- Written questions are drafted by the local AI from my resume, my stories and the posting. It's told to write like me: first person, plain, short sentences, 2 to 5 of them, real details, no buzzwords, no dashes. A draft that uses a phrase on my banned list gets redone, and anything with a number that isn't in my files gets flagged.
+- Questions that ask for a story ("tell us about a time you handled an upset customer", "why do you want to work here") only get drafted from the matching story I wrote myself in `private/stories.md`. If I haven't written it, the answer says "ASK BRYAN: write your story" instead. The AI made one up the first time I tried it without that rule, which is exactly what I don't want.
+- If an answer needs something that isn't in my files, it says "ASK BRYAN: ..." instead of guessing.
+
+Every answer can be edited and copied. When I fix an answer and save it, it goes in my answer bank, and next time a similar question shows up I get my own version first instead of a new AI draft.
+
+**Tracking.** Each card has Applied, Skip and Not interested buttons. Jobs I've dealt with disappear, and so do reposts of the same job (same company, similar title, same town). `indeed-sucks applied` lists everything I've applied to with dates.
+
+**Catching AI mistakes.** "AI got this wrong" on a card lets me say which part was wrong (degree, category, commission, a missing requirement, or the fit score) and what the right answer is. Those get saved as real test cases, and `indeed-sucks eval --real` runs the current AI on them. That's the honest accuracy test, because I tuned the prompt on the made-up test postings, not on these.
+
 ## Privacy
 
-My resume, my answers to screening questions, my settings, and my application history all live in a `private/` folder. That folder never gets committed: it's in `.gitignore`, and a pre-commit hook blocks any commit that includes a file from it, even if it gets added by accident. This repo is public, and none of that belongs on the internet.
+My resume, my facts, my stories, my settings, my saved answers, the jobs I've applied to, and the AI mistakes I've labeled all live in a `private/` folder. That folder never gets committed: it's in `.gitignore`, and a pre-commit hook blocks any commit that includes a file from it, even if it gets added by accident. This repo is public, and none of that belongs on the internet.
 
 The `config/` folder has example files with no personal info, so anyone can see what the tool expects.
 
@@ -96,6 +117,9 @@ indeed-sucks list --status keep        # just the ones worth a look
 indeed-sucks screen                    # AI screening for jobs that passed the rules (results are cached)
 indeed-sucks screen --again            # re-run the filters on today's jobs after changing a rule
 indeed-sucks eval                      # score the AI on the made-up test postings
+indeed-sucks eval --real               # score it on real jobs I marked "AI got this wrong"
+indeed-sucks review                    # open the review page (only reachable from this computer)
+indeed-sucks applied                   # everything I've applied to, with dates
 indeed-sucks drive "Ellijay, GA"       # drive time, miles, and whether it's checked or estimated
 indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 ```
