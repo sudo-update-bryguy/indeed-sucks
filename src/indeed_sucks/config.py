@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+from indeed_sucks.normalize import parse_location
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 PRIVATE_DIR = PROJECT_ROOT / "private"
@@ -20,7 +23,11 @@ class SettingsError(Exception):
 @dataclass
 class Settings:
     home: str = "Blue Ridge, GA"
-    max_drive_minutes: int = 55
+    max_drive_minutes: int = 65
+    drive_time_correction: float = 1.0
+    drive_check_margin_minutes: float = 10
+    # "City, ST" -> minutes Bryan checked on Google Maps. Always beats computed times.
+    drive_time_overrides: dict[str, float] = field(default_factory=dict)
     include_remote: bool = True
     search_terms: list[str] = field(default_factory=list)
     sites: list[str] = field(default_factory=lambda: ["indeed", "linkedin"])
@@ -47,7 +54,27 @@ class Settings:
         unknown = sorted(set(data) - known)
         if unknown:
             raise SettingsError(f"Unknown setting(s): {', '.join(unknown)}")
-        return cls(**data)
+        settings = cls(**data)
+        if not 0.5 <= settings.drive_time_correction <= 1.5:
+            raise SettingsError("drive_time_correction should be between 0.5 and 1.5")
+        overrides = {}
+        for town, minutes in settings.drive_time_overrides.items():
+            key = town_key(town)
+            if key is None:
+                raise SettingsError(f"drive_time_overrides: '{town}' should look like 'City, ST'")
+            if not isinstance(minutes, (int, float)) or minutes <= 0:
+                raise SettingsError(f"drive_time_overrides: '{town}' needs a number of minutes")
+            overrides[key] = float(minutes)
+        settings.drive_time_overrides = overrides
+        return settings
+
+
+def town_key(town: str) -> str | None:
+    """'cleveland, tennessee' -> 'Cleveland, TN'. None if it isn't 'City, ST'."""
+    city, state = parse_location(town)
+    if not city or not state:
+        return None
+    return f"{" ".join(w[:1].upper() + w[1:] for w in city.split())}, {state}"
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> Settings:
@@ -57,3 +84,50 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
         )
     with path.open("rb") as f:
         return Settings.from_dict(tomllib.load(f))
+
+
+_SECTION = re.compile(r"^\s*\[drive_time_overrides\]\s*(#.*)?$")
+_ENTRY = re.compile(r'^\s*"([^"]+)"\s*=')
+
+
+def set_drive_override(path: Path, town: str, minutes: float) -> str:
+    """Record a Google Maps drive time in the [drive_time_overrides] table of
+    the settings file, keeping the rest of the file (and its comments) as is.
+    Returns the normalized town name."""
+    key = town_key(town)
+    if key is None:
+        raise SettingsError(f"'{town}' should look like 'City, ST'")
+    if minutes <= 0:
+        raise SettingsError("minutes must be more than 0")
+    original = path.read_text()
+    lines = original.splitlines()
+    value = f"{minutes:g}"
+    entry = f'"{key}" = {value}'
+
+    start = next((i for i, line in enumerate(lines) if _SECTION.match(line)), None)
+    if start is None:
+        lines += ["", "[drive_time_overrides]", entry]
+    else:
+        end = next(
+            (i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines)
+        )
+        existing = next(
+            (i for i in range(start + 1, end)
+             if (m := _ENTRY.match(lines[i])) and town_key(m.group(1)) == key),
+            None,
+        )  # fmt: skip
+        if existing is not None:
+            lines[existing] = entry
+        else:
+            last = max(
+                (i for i in range(start, end) if lines[i].strip() and not lines[i].lstrip().startswith("#")),
+                default=start,
+            )
+            lines.insert(last + 1, entry)
+    text = "\n".join(lines) + "\n"
+    try:
+        Settings.from_dict(tomllib.loads(text))
+    except (tomllib.TOMLDecodeError, SettingsError) as e:
+        raise SettingsError(f"couldn't update {path} safely ({e}); left it unchanged") from e
+    path.write_text(text)
+    return key

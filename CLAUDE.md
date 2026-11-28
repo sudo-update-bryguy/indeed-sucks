@@ -54,7 +54,7 @@ resume → draft answers from facts file → Bryan reviews and submits → track
 
 Every filtered job gets a **status** (`keep`, `borderline`, or `dropped`) and a
 **plain-English reason** a person can read and check, listing every rule that hit,
-e.g. "dropped: drive time 1h12m > 55m; open-ended pay (up to $100,000/yr)".
+e.g. "dropped: drive time 1h12m > 65m; open-ended pay (up to $100,000/yr)".
 
 ### Degree rule (`hard_drop_degree`, not implemented yet)
 
@@ -118,14 +118,30 @@ Where pay comes from:
 - Measure one-way **drive time** (not miles) from `home` in settings: Nominatim
   geocodes the job's "city, state", and the public OSRM server gives the drive time
   (no traffic, to the town's center).
-- Drop jobs over `max_drive_minutes` (55 by default).
+- The limit is `max_drive_minutes` (65). Which drive time counts, in order:
+  1. **Override:** a time Bryan checked on Google Maps, in `[drive_time_overrides]`
+     at the end of `private/settings.toml`. Always wins; no map lookup is made.
+     Reasons say "(checked)". Overrides are Bryan's own measurements: never add,
+     change or estimate one yourself. He records them with
+     `indeed-sucks drive-set "Cleveland, TN" 72` (which edits only that table and
+     keeps the rest of the file and its comments).
+  2. **Computed:** OSRM minutes × `drive_time_correction` (0.896). OSRM's error
+     depends on direction (about 0.85 going south toward Atlanta, 0.97 going west to
+     Cleveland, TN), so one factor is only a rough fallback. 0.896 is the
+     least-squares fit to the overrides as of 2026-11-28 (Canton 58, Dahlonega 62,
+     Cleveland 72). Refit it only from overrides Bryan has recorded. The cache
+     stores raw OSRM minutes and the factor is applied on read; never bake it into
+     cached rows.
+- A **computed** time within `drive_check_margin_minutes` (10) of the limit, on
+  either side, → `borderline`: "check drive time to <town>". Checked times never go
+  borderline for being close.
 - Remote jobs skip the check and are kept when `include_remote = true`.
 - No usable city + state, town not found, or lookup failed → `borderline`, with a
   reason starting "check location". Network failures are never cached.
 - A geocode only counts if the result *is* the town: right state, same name, not a
   county. ("Jasper, GA" once matched Jasper County, 150 miles away.)
-- `indeed-sucks drive "Ellijay, GA" ...` prints cached drive times and miles for
-  spot-checking against Google Maps.
+- `indeed-sucks drive "Ellijay, GA" ...` prints the time used, whether it's checked
+  or computed, the computed time, miles and the verdict.
 
 ## Project layout
 

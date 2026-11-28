@@ -15,10 +15,12 @@ import re
 import sqlite3
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import requests
 
 from indeed_sucks import __version__, db
+from indeed_sucks.config import town_key
 from indeed_sucks.normalize import US_STATES, parse_location
 from indeed_sucks.verdict import BORDERLINE, DROPPED, KEEP, Finding
 
@@ -124,10 +126,25 @@ class OsmClient:
 
 
 class Commute:
-    """Drive times from home, cached in the database."""
+    """Drive times from home, cached in the database.
 
-    def __init__(self, conn: sqlite3.Connection, client: OsmClient, home: str) -> None:
-        self.conn, self.client, self.home = conn, client, home
+    The cache holds raw OSRM minutes; `correction` (drive_time_correction) is
+    applied on the way out, so changing it never needs new lookups."""
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        client: OsmClient | None,
+        home: str,
+        correction: float = 1.0,
+        overrides: dict[str, float] | None = None,
+    ) -> None:
+        self.conn, self.client, self.home, self.correction = conn, client, home, correction
+        self.overrides = overrides or {}  # keys already normalized by config.town_key
+
+    def checked_minutes(self, city: str, state: str) -> float | None:
+        """A drive time Bryan checked on Google Maps, if there is one."""
+        return self.overrides.get(town_key(f"{city}, {state}") or "")
 
     def _coords(self, city: str, state: str) -> tuple[float, float] | None:
         place = f"{city}, {state}"
@@ -146,7 +163,7 @@ class Commute:
         if cached is not None and (cached["minutes"] is None or cached["miles"] is not None):
             if cached["minutes"] is None:
                 return None, None, "no driving route found"
-            return cached["minutes"], cached["miles"], None
+            return cached["minutes"] * self.correction, cached["miles"], None
         home_city, home_state = parse_location(self.home)
         home = self._coords(home_city or "", home_state or "")
         if home is None:
@@ -159,12 +176,25 @@ class Commute:
         db.put_drive(self.conn, self.home, place, minutes, miles)
         if minutes is None:
             return None, None, "no driving route found"
-        return minutes, miles, None
+        return minutes * self.correction, miles, None
 
-    def minutes_to(self, city: str, state: str) -> tuple[float | None, str | None]:
-        """(minutes, None) on success, else (None, why)."""
+    def drive_time(self, city: str, state: str) -> DriveTime:
+        """Checked time if there is one (no lookup needed), else computed."""
+        checked = self.checked_minutes(city, state)
+        if checked is not None:
+            return DriveTime(checked, CHECKED)
         minutes, _, problem = self.route_to(city, state)
-        return minutes, problem
+        return DriveTime(minutes, COMPUTED, problem)
+
+
+CHECKED, COMPUTED = "checked", "computed"
+
+
+@dataclass(frozen=True)
+class DriveTime:
+    minutes: float | None
+    source: str  # checked (Google Maps override) / computed (OSRM x correction)
+    problem: str | None = None
 
 
 def check_commute(
@@ -175,6 +205,7 @@ def check_commute(
     commute: Commute | None,
     max_drive_minutes: float,
     include_remote: bool,
+    check_margin: float = 0,
 ) -> tuple[Finding, float | None]:
     if is_remote:
         if include_remote:
@@ -186,12 +217,19 @@ def check_commute(
     if commute is None:
         return Finding(BORDERLINE, "check location (map lookup is off)"), None
     try:
-        minutes, problem = commute.minutes_to(city, state)
+        dt = commute.drive_time(city, state)
     except LookupFailed as e:
         return Finding(BORDERLINE, f"check location (map lookup failed: {e})"), None
-    if minutes is None:
-        return Finding(BORDERLINE, f"check location ({problem})"), None
-    shown = format_minutes(minutes)
+    if dt.minutes is None:
+        return Finding(BORDERLINE, f"check location ({dt.problem})"), None
+    minutes, shown, limit = dt.minutes, format_minutes(dt.minutes), f"{max_drive_minutes:g}m"
+    if dt.source == CHECKED:
+        if minutes > max_drive_minutes:
+            return Finding(DROPPED, f"drive time {shown} (checked) > {limit}"), minutes
+        return Finding(KEEP, f"drive time {shown} (checked)"), minutes
+    if abs(minutes - max_drive_minutes) <= check_margin:
+        town = town_key(f"{city}, {state}") or f"{city}, {state}"
+        return Finding(BORDERLINE, f"check drive time to {town} (computed ~{shown}, limit {limit})"), minutes
     if minutes > max_drive_minutes:
-        return Finding(DROPPED, f"drive time {shown} > {format_minutes(max_drive_minutes)}"), minutes
+        return Finding(DROPPED, f"drive time {shown} > {limit}"), minutes
     return Finding(KEEP, f"drive time {shown}"), minutes

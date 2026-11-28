@@ -25,7 +25,7 @@ The two boards I do use, Indeed and LinkedIn, still get JobSpy's standard browse
 ## What it does now
 
 1. **Fetch** listings from the last 3 days on Indeed and LinkedIn, and merge the ones posted on both.
-2. **Drive-time filter**: keep jobs within a 55-minute drive of Blue Ridge, GA. Remote jobs are kept.
+2. **Drive-time filter**: keep jobs within a 65-minute drive of Blue Ridge, GA. Remote jobs are kept.
 3. **Screen pay, requirements and categories**: drop commission and open-ended pay, jobs that need a degree, and the sales jobs I don't want (rules below).
 4. **Rank** what's left against my resume.
 5. **Draft answers** to application questions using only my own facts file.
@@ -52,9 +52,15 @@ Pay the job board made up doesn't count. Glassdoor and Indeed both show their ow
 
 **Sales and insurance.** Pay is the main filter for sales-type jobs now. A sales engineer or phone-store job with fixed pay and no commission talk is fine. Door-to-door, B2B and outside sales, and anything in insurance are always dropped, whatever they pay. Retail store jobs (associate, supervisor, assistant manager, store manager) are kept even when the posting talks about sales goals, because driving store sales is a normal part of working retail. If the tool isn't sure, the job goes in borderline instead of being dropped.
 
-**Commute.** Jobs more than 55 minutes away by car (drive time, not miles) get dropped. Remote jobs are kept. Drive times come from OpenStreetMap's routing to the center of the job's town, without traffic. If a listing doesn't say which town it's in, it goes to borderline so I can check it myself.
+**Commute.** Jobs more than 65 minutes away by car (drive time, not miles) get dropped. Remote jobs are kept. If a listing doesn't say which town it's in, it goes to borderline so I can check it myself.
 
-Every job gets a reason that lists every rule it hit, like "dropped: drive time 1h12m > 55m; open-ended pay (up to $100,000/yr)", so I can check the tool's work.
+Getting drive times right took a few tries. The tool works them out with OpenStreetMap's routing, to the center of the job's town, and around here that's off from Google Maps by different amounts depending on direction: about 15% too slow heading south toward Atlanta, and about 3% too fast heading west to Cleveland, TN. One correction factor can't fix both. So now:
+
+- When I've checked a town myself on Google Maps, that time always wins. I record it with `indeed-sucks drive-set "Cleveland, TN" 72`, and it's saved in my private settings.
+- Otherwise the tool uses its own estimate, scaled by the best fit to the towns I've checked.
+- If an estimate lands within 10 minutes of my limit, either side, the job goes to borderline with "check drive time to <town>". That way a bad estimate can't quietly drop a job I'd take, or keep one that's really too far. I check it once on Google Maps, record it, and that town is settled for good.
+
+Every job gets a reason that lists every rule it hit, like "dropped: drive time 1h12m > 65m; open-ended pay (up to $100,000/yr)", so I can check the tool's work.
 
 ## Privacy
 
@@ -74,7 +80,8 @@ indeed-sucks fetch --term "help desk"  # search just one term (repeatable)
 indeed-sucks list                      # today's jobs: drive time, pay, status and why
 indeed-sucks list --status keep        # just the ones worth a look
 indeed-sucks screen --again            # re-run the filters on today's jobs after changing a rule
-indeed-sucks drive "Ellijay, GA"       # drive time and miles from home, to check against Google Maps
+indeed-sucks drive "Ellijay, GA"       # drive time, miles, and whether it's checked or estimated
+indeed-sucks drive-set "Canton, GA" 58 # record a time I checked on Google Maps
 ```
 
 `fetch` refuses to run more than twice a day.

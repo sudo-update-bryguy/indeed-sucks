@@ -172,3 +172,60 @@ def test_county_with_town_name_is_skipped(setup):
     assert minutes == pytest.approx(41.0)  # the town of Jasper, not Jasper County
     row = db.get_place(commute.conn, "Jasper, GA")
     assert row["display_name"].startswith("Jasper, Pickens County")
+
+
+def test_correction_applied_but_cache_stays_raw(setup):
+    commute, session, _ = setup
+    commute.correction = 0.855
+    minutes, _, _ = commute.route_to("Ellijay", "GA")
+    assert minutes == pytest.approx(34.2 * 0.855)
+    assert db.get_drive(commute.conn, "Blue Ridge, GA", "Ellijay, GA")["minutes"] == pytest.approx(34.2)
+    calls = len(session.calls)
+    commute.correction = 1.0
+    assert commute.route_to("Ellijay", "GA")[0] == pytest.approx(34.2)  # from cache, no lookup
+    assert len(session.calls) == calls
+
+
+def test_corrected_time_decides_the_limit(setup):
+    commute, _, _ = setup
+    commute.correction = 0.5  # Atlanta: 112 raw -> 56 corrected
+    finding, _ = check_commute("Atlanta", "GA", False, commute=commute, max_drive_minutes=65, include_remote=True)
+    assert (finding.status, finding.text) == ("keep", "drive time 56m")
+
+
+def near(commute, city, state, limit=65, margin=10):
+    return check_commute(city, state, False, commute=commute, max_drive_minutes=limit,
+                         include_remote=True, check_margin=margin)[0]  # fmt: skip
+
+
+def test_computed_time_near_limit_is_borderline(setup):
+    commute, _, _ = setup
+    commute.correction = 0.5  # Atlanta 56m: within 10 of 65
+    f = near(commute, "Atlanta", "GA")
+    assert f.status == "borderline"
+    assert f.text == "check drive time to Atlanta, GA (computed ~56m, limit 65m)"
+    commute.correction = 0.66  # 74m: over, but still within 10
+    assert near(commute, "Atlanta", "GA").status == "borderline"
+    commute.correction = 0.7  # 78m: clearly over
+    assert near(commute, "Atlanta", "GA").status == "dropped"
+    assert near(commute, "Ellijay", "GA").status == "keep"  # 34m: clearly within
+
+
+def test_checked_time_beats_computed_and_needs_no_lookup(setup):
+    commute, session, _ = setup
+    commute.overrides = {"Atlanta, GA": 64}
+    f = near(commute, "atlanta", "Georgia")
+    assert (f.status, f.text) == ("keep", "drive time 1h04m (checked)")  # near the limit, but checked
+    assert session.calls == []
+    commute.overrides = {"Ellijay, GA": 72}
+    f = near(commute, "Ellijay", "GA")
+    assert (f.status, f.text) == ("dropped", "drive time 1h12m (checked) > 65m")
+
+
+def test_silly_correction_rejected():
+    import pytest as _pytest
+
+    from indeed_sucks.config import Settings, SettingsError
+
+    with _pytest.raises(SettingsError):
+        Settings.from_dict({"drive_time_correction": 0.1})

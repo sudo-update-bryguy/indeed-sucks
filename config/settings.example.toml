@@ -8,8 +8,27 @@
 # Where commute times are measured from.
 home = "Blue Ridge, GA"
 
-# Longest one-way DRIVE TIME allowed, in minutes (not miles).
-max_drive_minutes = 55
+# Longest one-way DRIVE TIME allowed, in minutes (not miles), after the
+# correction below.
+max_drive_minutes = 65
+
+# How drive times are decided, in order:
+#   1. A time you checked on Google Maps (drive_time_overrides, at the end of
+#      this file) always wins.
+#   2. Otherwise OpenStreetMap routing (OSRM) x drive_time_correction.
+# OSRM is off by different amounts in different directions (it runs slow going
+# south toward Atlanta, closer going west to Tennessee), so one factor is only a
+# rough fallback. Best fit to the three towns checked on 2026-11-28:
+#   Canton, GA     OSRM 66.6  Google 58   (0.87)
+#   Dahlonega, GA  OSRM 73.6  Google 62   (0.84)
+#   Cleveland, TN  OSRM 74.4  Google 72   (0.97)
+# Set to 1.0 for raw OSRM times. Changing it needs no new lookups.
+drive_time_correction = 0.896
+
+# A computed (not checked) drive time this close to max_drive_minutes, either
+# side, goes to borderline: "check drive time to <town>". Check it on Google
+# Maps, then record it with: indeed-sucks drive-set "Town, ST" <minutes>
+drive_check_margin_minutes = 10
 
 # Keep remote jobs regardless of distance.
 include_remote = true
@@ -30,6 +49,11 @@ search_terms = [
     "inventory",
     "ecommerce",
     "order fulfillment",
+    "cashier",
+    "stocker",
+    "grocery",
+    "shipping and receiving",
+    "warehouse associate",
 ]
 
 # Job boards to search.
@@ -139,3 +163,13 @@ borderline_description_keywords = [
 
 # Excluded job categories, for reference. The rules above implement them.
 excluded_categories = ["sales", "insurance"]
+
+# ---------------------------------------------------------------- Drive-time overrides
+
+# One-way drive times you've checked yourself on Google Maps, in minutes.
+# An override always beats the computed time. Add or change one with:
+#   indeed-sucks drive-set "Cleveland, TN" 72
+# which writes a line like:  "Cleveland, TN" = 72
+# This table has to stay at the END of the file (TOML puts every line after a
+# [table] header inside that table).
+[drive_time_overrides]

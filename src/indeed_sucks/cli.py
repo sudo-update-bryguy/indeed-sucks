@@ -10,7 +10,14 @@ from datetime import date
 
 from indeed_sucks import __version__, db
 from indeed_sucks.commute import Commute, LookupFailed, OsmClient, format_minutes
-from indeed_sucks.config import DB_PATH, SettingsError, load_settings
+from indeed_sucks.config import (
+    DB_PATH,
+    SETTINGS_PATH,
+    SettingsError,
+    load_settings,
+    set_drive_override,
+    town_key,
+)
 from indeed_sucks.fetch import FetchError, fetch_jobs
 from indeed_sucks.normalize import parse_location
 from indeed_sucks.screen import screen_unscreened
@@ -20,7 +27,13 @@ STATUS_ORDER = [KEEP, BORDERLINE, DROPPED]
 
 
 def _commute(conn, settings) -> Commute:
-    return Commute(conn, OsmClient(settings.contact_url), settings.home)
+    return Commute(
+        conn,
+        OsmClient(settings.contact_url),
+        settings.home,
+        settings.drive_time_correction,
+        settings.drive_time_overrides,
+    )
 
 
 def cmd_fetch(args: argparse.Namespace) -> int:
@@ -79,23 +92,44 @@ def cmd_drive(args: argparse.Namespace) -> int:
     settings = load_settings()
     conn = db.connect(DB_PATH)
     commute = _commute(conn, settings)
-    print(f"One-way drive from {settings.home} (OpenStreetMap routing, no traffic, to the town center):")
+    limit, margin = settings.max_drive_minutes, settings.drive_check_margin_minutes
+    print(f"One-way drive from {settings.home}. Limit {limit}m; computed times within "
+          f"{margin:g}m of it need checking.")  # fmt: skip
+    print(f"  {'town':<18} {'used':>6}  {'source':<17} {'computed':>8} {'miles':>6}   verdict")
     for town in args.towns:
-        city, state = parse_location(town)
-        if not city or not state:
-            print(f"  {town:<22} use 'City, ST'")
+        key = town_key(town)
+        if key is None:
+            print(f"  {town:<18} use 'City, ST'")
             continue
+        city, state = parse_location(key)
         try:
-            minutes, miles, problem = commute.route_to(city, state)
+            computed, miles, problem = commute.route_to(city, state)
         except LookupFailed as e:
-            print(f"  {town:<22} lookup failed: {e}")
+            computed, miles, problem = None, None, f"lookup failed: {e}"
+        checked = commute.checked_minutes(city, state)
+        used = checked if checked is not None else computed
+        if used is None:
+            print(f"  {key:<18} {problem}")
             continue
-        if minutes is None:
-            print(f"  {town:<22} {problem}")
-            continue
-        verdict = "over" if minutes > settings.max_drive_minutes else "within"
-        print(f"  {city + ', ' + state:<22} {format_minutes(minutes):>6}  {miles:5.1f} mi   "
-              f"({verdict} {settings.max_drive_minutes}m)")  # fmt: skip
+        if checked is not None:
+            source = "Google Maps"
+            verdict = "over" if used > limit else "within"
+        else:
+            source = f"OSRM x {settings.drive_time_correction:g}"
+            if abs(used - limit) <= margin:
+                verdict = "CHECK (borderline)"
+            else:
+                verdict = "over" if used > limit else "within"
+        shown_computed = format_minutes(computed) if computed is not None else "?"
+        shown_miles = f"{miles:.1f}" if miles is not None else "?"
+        print(f"  {key:<18} {format_minutes(used):>6}  {source:<17} {shown_computed:>8} {shown_miles:>6}   {verdict}")
+    return 0
+
+
+def cmd_drive_set(args: argparse.Namespace) -> int:
+    key = set_drive_override(SETTINGS_PATH, args.town, args.minutes)
+    print(f"Recorded {key} = {format_minutes(args.minutes)} (checked on Google Maps) in {SETTINGS_PATH}.")
+    print("Run `indeed-sucks screen --again` to re-check today's jobs with it.")
     return 0
 
 
@@ -160,6 +194,13 @@ def main(argv: list[str] | None = None) -> int:
     p_drive = sub.add_parser("drive", help="show drive time and miles from home to towns")
     p_drive.add_argument("towns", nargs="+", metavar="'City, ST'")
     p_drive.set_defaults(func=cmd_drive)
+
+    p_drive_set = sub.add_parser(
+        "drive-set", help="record a drive time you checked on Google Maps (beats computed times)"
+    )
+    p_drive_set.add_argument("town", metavar="'City, ST'")
+    p_drive_set.add_argument("minutes", type=float)
+    p_drive_set.set_defaults(func=cmd_drive_set)
 
     p_list = sub.add_parser("list", help="show today's jobs with drive time, pay, status and reason")
     p_list.add_argument("--status", choices=STATUS_ORDER)

@@ -50,6 +50,7 @@ def screen_job(row: sqlite3.Row | dict, settings: Settings, commute: Commute | N
         commute=commute,
         max_drive_minutes=settings.max_drive_minutes,
         include_remote=settings.include_remote,
+        check_margin=settings.drive_check_margin_minutes,
     )
     pay = check_pay(
         row["title"],

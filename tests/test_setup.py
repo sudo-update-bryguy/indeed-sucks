@@ -14,7 +14,9 @@ def test_cli_shows_help(capsys):
 
 def test_settings_example_parses():
     settings = tomllib.loads((ROOT / "config" / "settings.example.toml").read_text())
-    assert settings["max_drive_minutes"] == 55
+    assert settings["max_drive_minutes"] == 65
+    assert settings["drive_time_correction"] == 0.896
+    assert settings["drive_time_overrides"] == {}, "real overrides belong in private/settings.toml"
     assert settings["include_remote"] is True
     assert settings["hard_drop_degree"] is True
     assert set(settings["excluded_categories"]) == {"sales", "insurance"}
