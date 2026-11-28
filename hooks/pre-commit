@@ -1,0 +1,18 @@
+#!/bin/sh
+# Block any commit that adds or changes a file under private/.
+# .gitignore already ignores private/, but `git add -f` can get around that.
+# This hook is the second line of defense.
+#
+# Enable it once per clone with:  git config core.hooksPath hooks
+
+blocked=$(git diff --cached --name-only --diff-filter=d | grep -E '^private/' || true)
+
+if [ -n "$blocked" ]; then
+    echo "Commit blocked: these files are in private/ and must never be committed:" >&2
+    echo "$blocked" | sed 's/^/  /' >&2
+    echo "" >&2
+    echo "Unstage them (your files stay on disk) with:  git rm -r --cached private/" >&2
+    exit 1
+fi
+
+exit 0

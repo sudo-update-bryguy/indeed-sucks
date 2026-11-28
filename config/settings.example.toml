@@ -1,0 +1,38 @@
+# Example settings for indeed-sucks.
+#
+# Copy this file to private/settings.toml and edit that copy.
+# The tool reads private/settings.toml; this file is only a template.
+
+# Where commute times are measured from.
+home = "Blue Ridge, GA"
+
+# Longest one-way DRIVE TIME allowed, in minutes (not miles).
+max_drive_minutes = 55
+
+# Keep remote jobs regardless of distance.
+include_remote = true
+
+# What to search for on each job board.
+search_terms = [
+    "retail associate",
+    "retail supervisor",
+    "assistant store manager",
+    "store manager",
+    "customer service",
+    "technical support",
+    "help desk",
+    "IT support",
+    "PC technician",
+    "computer repair",
+    "inventory",
+    "ecommerce",
+    "order fulfillment",
+]
+
+# Drop jobs that REQUIRE an associate's degree or higher, or require being
+# currently enrolled in a degree program. "Degree preferred" is NOT dropped.
+hard_drop_degree = true
+
+# Job categories to filter out. See CLAUDE.md for the exact sales/insurance rule
+# (retail store jobs are kept even when they mention sales goals).
+excluded_categories = ["sales", "insurance"]

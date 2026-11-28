@@ -1,0 +1,19 @@
+# My true answers to common screener questions.
+#
+# Copy this file to private/facts.toml and fill in that copy. Never put real
+# answers in this file: it is committed to a public repo.
+#
+# Yes/no questions take true or false. Leave a value as "" if you haven't
+# decided: the tool will flag that question for you instead of guessing.
+
+has_valid_drivers_license = ""   # true / false
+has_reliable_transportation = "" # true / false
+can_lift_50_lbs = ""             # true / false
+available_weekends = ""          # true / false
+available_nights = ""            # true / false
+open_to_background_check = ""    # true / false
+open_to_drug_test = ""           # true / false
+earliest_start_date = ""         # e.g. "2026-12-15" or "two weeks after offer"
+desired_pay = ""                 # e.g. "$16/hour" or "$38,000/year"
+authorized_to_work_in_us = ""    # true / false
+needs_visa_sponsorship = ""      # true / false
